@@ -45,7 +45,8 @@ test('pasted receipt text fills an expense draft locally and keeps typed values'
  await area.getByLabel('收據文字').fill('ファミリーマート 新宿東口店\n2026年11月25日 14:32\n和牛 切り落とし ￥３，２８０※\nいちご 1パック ￥９８０※\n合計 ¥4,260\nお預り ¥5,000');
  await area.getByRole('button',{name:'解析並填入'}).click();
  const result=area.getByRole('status').filter({hasText:'已填入'});
- await expect(result).toContainText('已填入：名稱、日期、品項（辨識到 2 個品項）');
+ await expect(result).toContainText('已填入：名稱、日期、付款方式、品項（辨識到 2 個品項）');
+ await expect(area.getByRole('combobox',{name:/^付款方式/})).toHaveValue('cash');
  await expect(result).toContainText('保留你已填的：金額、幣別');
  await expect(area.getByLabel('支出名稱')).toHaveValue('ファミリーマート 新宿東口店');
  await expect(area.getByLabel('金額')).toHaveValue('5000');
@@ -91,4 +92,30 @@ test('ledger tab button opens the receipt capture steps on the journey page',asy
  await expect(area.getByText('選取文字後按「分享」，選「旅程準備」',{exact:false})).toBeVisible();
  await expect(area.getByLabel('收據文字')).toHaveValue('');
  await expect(area.getByLabel('分類')).toHaveValue('shopping');
+});
+
+test('ledger groups by trip day, totals by category in TWD, and skips border alerts for meals',async({page})=>{
+ await page.goto('/');await page.getByLabel('目的地').fill('熊本');await page.getByRole('button',{name:'建立旅程'}).click();
+ const area=page.getByRole('region',{name:'旅途記帳'});
+ await area.getByText('匯率估算（手動輸入）').click();
+ await area.getByLabel('原幣（三碼）').fill('JPY');await area.getByLabel('目標幣（三碼）').fill('TWD');await area.getByLabel('每 1 原幣的匯率').fill('0.21');await area.getByLabel('匯率日期').fill('2026-11-28');await area.getByLabel('匯率來源').fill('測試牌告');
+ await area.getByRole('button',{name:'儲存匯率'}).click();
+ const now=new Date();const today=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+ const add=async(title,amount,category,currency='JPY',payment='unknown')=>{await area.getByRole('button',{name:'＋ 新增支出'}).click();await expect(area.getByLabel('日期（選填）')).toHaveValue(today);await area.getByLabel('支出名稱').fill(title);await area.getByLabel('金額').fill(amount);await area.getByLabel('幣別（三碼）').fill(currency);await area.getByLabel('分類').selectOption(category);await area.getByRole('combobox',{name:/^付款方式/}).selectOption(payment);await area.getByRole('button',{name:'儲存支出'}).click();};
+ await add('肯德基 雞腿漢堡','800','food');
+ await expect(area.locator('.expense-risk-alert')).toHaveCount(0);
+ await add('熊本和牛','5000','shopping','JPY','card');
+ await expect(area.locator('.expense-risk-alert')).toContainText('動物產品');
+ await area.getByRole('button',{name:'稍後再說'}).click();
+ await add('高速巴士','2000','transport','JPY','transit_card');
+ await add('紀念品','30','other','USD');
+ const summary=area.getByRole('region',{name:'這趟旅程的花費'});
+ await expect(summary).toContainText('約 NT$1,638');
+ await expect(summary).toContainText('4 筆・第 1 天，共 5 天');
+ await expect(summary).toContainText('USD 30 還沒有換成 TWD 的匯率');
+ const rows=summary.getByRole('list',{name:'各類別花費'}).getByRole('listitem');
+ await expect(rows).toHaveText([/購物.*NT\$1,050.*64%/,/交通.*NT\$420.*26%/,/餐飲.*NT\$168.*10%/,/其他.*尚未換算/]);
+ await expect(area.getByRole('heading',{name:/第 1 天・.*約 NT\$1,638/})).toBeVisible();
+ await expect(summary.getByRole('list',{name:'各付款方式花費'}).getByRole('listitem')).toHaveText([/信用卡.*NT\$1,050/,/交通 IC 卡.*NT\$420/,/未記錄.*NT\$168/]);
+ await expect(area.getByText('JPY 5000 · 信用卡')).toBeVisible();
 });

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { carryIntentLabels, CROSS_BORDER_ITEM_LIMIT, crossBorderItemFromExpense, emptyReturnItem, isCrossBorderItem, needsBorderReview, type CrossBorderItem, type ExchangeRate, type Expense } from '../domain/expenses';
+import { carryIntentLabels, CROSS_BORDER_ITEM_LIMIT, crossBorderItemFromExpense, emptyReturnItem, isCrossBorderItem, mayCarryHome, needsBorderReview, type CrossBorderItem, type ExchangeRate, type Expense } from '../domain/expenses';
 import { expenseReturnCategories, prohibitedReturnCategories } from '../domain/returnItems';
 import { ReturnItemFields, ReturnItemReview } from './ReturnItemReview';
 import ReturnCheck from './ReturnCheck';
@@ -24,6 +24,7 @@ export default function CrossBorderTab({ expenses, items, rates, defaultDestinat
   const riskyExpenses = useMemo<RiskExpense[]>(() => {
     const results: RiskExpense[] = [];
     for (const expense of expenses) {
+      if (!mayCarryHome(expense)) continue;
       const categories = expenseReturnCategories(expense);
       if (!categories.length) continue;
       const linked = items.some(item => item.expenseId === expense.id);

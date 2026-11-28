@@ -19,3 +19,30 @@ test('shopping total converts with the user rate, skips payments whose items all
  const rates=[{base:'JPY',target:'TWD',rate:'0.21',date:'2026-11-25',source:'測試'},{base:'TWD',target:'USD',rate:'0.03',date:'2026-11-25',source:'反向不採用'}];
  assert.deepEqual(shoppingTotalInTwd(expenses,items,rates),{count:3,twd:'2400.00',missingRates:['USD']});assert.equal(shoppingTotalInTwd([{...shop,id:'x',amount:'1',currency:'USD'}],[],[]).twd,null);
 });
+const {sumInTwd,categoryTotalsInTwd,tripDay,tripLength,groupExpensesByDate,localToday,mayCarryHome}=await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+test('trip ledger totals convert with the user rate and list unconverted currencies',()=>{
+ const rates=[{base:'JPY',target:'TWD',rate:'0.21',date:'2026-11-28',source:'測試'}];
+ const list=[{...entry,id:'a',category:'food',amount:'1000',currency:'JPY'},{...entry,id:'b',category:'food',amount:'50',currency:'TWD'},{...entry,id:'c',category:'shopping',amount:'20',currency:'USD'}];
+ assert.deepEqual(sumInTwd(list,rates),{twd:'260.00',unconverted:[{currency:'USD',amount:'20.00'}]});
+ assert.deepEqual(categoryTotalsInTwd(list,rates).map(t=>[t.key,t.count,t.twd]),[['food',2,'260.00'],['shopping',1,null]]);
+ assert.deepEqual(sumInTwd([],rates),{twd:null,unconverted:[]});
+});
+test('trip days are 1-based inside the trip and null outside or undated',()=>{
+ const trip={start:'2026-11-28',end:'2026-12-02'};
+ assert.equal(tripDay('2026-11-28',trip),1);assert.equal(tripDay('2026-12-02',trip),5);assert.equal(tripDay('2026-12-03',trip),null);assert.equal(tripDay('',trip),null);assert.equal(tripDay('2026-11-29',{start:'',end:''}),null);
+ assert.equal(tripLength(trip),5);assert.equal(tripLength({start:'',end:''}),0);
+});
+test('expenses group newest day first, undated last, latest entry first within a day',()=>{
+ const list=[{...entry,id:'1',date:'2026-11-28'},{...entry,id:'2',date:''},{...entry,id:'3',date:'2026-11-29'},{...entry,id:'4',date:'2026-11-28'}];
+ assert.deepEqual(groupExpensesByDate(list).map(g=>[g.date,g.items.map(i=>i.id)]),[['2026-11-29',['3']],['2026-11-28',['4','1']],['',['2']]]);
+});
+test('local today and carry-home categories',()=>{
+ assert.equal(localToday(new Date(2026,0,5,23,59)),'2026-01-05');
+ assert.deepEqual(['food','transport','lodging','shopping','other'].map(category=>mayCarryHome({category})),[false,false,false,true,true]);
+});
+const {paymentTotalsInTwd}=await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+test('payment is optional, validated, and totalled with unrecorded methods kept separate',()=>{
+ assert.equal(isExpense({...entry,payment:'transit_card'}),true);assert.equal(isExpense({...entry,payment:'gold'}),false);assert.equal(isExpense(entry),true);
+ const rows=paymentTotalsInTwd([{...entry,id:'a',amount:'100',payment:'cash'},{...entry,id:'b',amount:'50'},{...entry,id:'c',amount:'25',payment:'cash'}],[]);
+ assert.deepEqual(rows.map(r=>[r.key,r.count,r.twd]),[['unknown',1,'50.00'],['cash',2,'125.00']]);
+});

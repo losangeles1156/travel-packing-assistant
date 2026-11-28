@@ -23,8 +23,17 @@ export function takeSharedText(): string {
 }
 
 export type ReceiptItem = { name: string; amount: string };
-export type ReceiptDraft = { store?: string; date?: string; currency?: string; total?: string; items: ReceiptItem[]; missing: ('store' | 'date' | 'currency' | 'total')[] };
-export type ReceiptForm = { title: string; amount: string; currency: string; date: string; note: string; category: string };
+export type ReceiptPayment = 'cash' | 'card' | 'transit_card' | 'mobile';
+export type ReceiptDraft = { store?: string; date?: string; currency?: string; total?: string; payment?: ReceiptPayment; items: ReceiptItem[]; missing: ('store' | 'date' | 'currency' | 'total')[] };
+export type ReceiptForm = { title: string; amount: string; currency: string; date: string; note: string; category: string; payment: string };
+
+// Checked in order: a transit or wallet receipt can also mention a card, and cash receipts rarely name any other method.
+const paymentHints: [ReceiptPayment, RegExp][] = [
+  ['transit_card', /Suica|PASMO|ICOCA|TOICA|manaca|SUGOCA|nimoca|Kitaca|交通系|T-?money|티머니|EZ-?Link|Rabbit|悠遊卡|一卡通/i],
+  ['mobile', /PayPay|LINE\s?Pay|Apple\s?Pay|Google\s?Pay|楽天ペイ|d払い|au\s?PAY|メルペイ|카카오페이|네이버페이|TrueMoney|PromptPay|GrabPay|ZaloPay|街口/i],
+  ['card', /クレジット|CREDIT|VISA|MASTER|JCB|AMEX|DINERS|UnionPay|銀聯|신용|카드|บัตรเครดิต/i],
+  ['cash', /現金|お預り|お預かり|CASH|현금|เงินสด|Tiền mặt/i],
+];
 
 const MAX_SOURCE = MAX_SOURCE_LENGTH;
 const NOTE_LIMIT = 500;
@@ -104,7 +113,8 @@ export function parseReceiptText(source: string): ReceiptDraft {
   const currency = currencyHints.find(([pattern]) => pattern.test(text))?.[1];
   const date = findDate(text) ?? undefined;
   const missing = (['store', 'date', 'currency', 'total'] as const).filter(key => !({ store, date, currency, total })[key]);
-  return { store, date, currency, total, items, missing };
+  const payment = paymentHints.find(([, pattern]) => pattern.test(text))?.[0];
+  return { store, date, currency, total, payment, items, missing };
 }
 
 /** Fills only fields the user left empty; anything already typed is kept and reported. */
@@ -122,6 +132,10 @@ export function applyReceiptDraft(form: ReceiptForm, draft: ReceiptDraft) {
   if (draft.currency) {
     if (!form.amount.trim() || form.currency === draft.currency) { if (form.currency !== draft.currency) filled.push('幣別'); next.currency = draft.currency; }
     else kept.push('幣別');
+  }
+  if (draft.payment) {
+    if (form.payment === 'unknown' || !form.payment) { next.payment = draft.payment; filled.push('付款方式'); }
+    else if (form.payment !== draft.payment) kept.push('付款方式');
   }
   if (draft.items.length) {
     if (form.category === 'other') next.category = 'shopping';

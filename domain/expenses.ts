@@ -5,7 +5,10 @@ export function isReturnItem(value:unknown):value is ReturnItem {
  const v=value as ReturnItem; const bounded=(x:unknown,n:number)=>typeof x==='string' && x.length<=n;
  return ['unknown','TW','JP','other'].includes(v.destination) && ['unknown','animal','plant','medicine','alcohol_tobacco','other'].includes(v.category) && bounded(v.ingredients,500) && bounded(v.origin,200) && bounded(v.quantity,100);
 }
-export type Expense = { id:string; title:string; amount:string; currency:string; date:string; category:'food'|'transport'|'lodging'|'shopping'|'other'; disruptionId:string; receipt:'unknown'|'kept'|'needed'; note:string; returnItem?:ReturnItem; receiptImage?:string };
+export const paymentLabels = { unknown:'未記錄', cash:'現金', card:'信用卡', transit_card:'交通 IC 卡', mobile:'行動支付' } as const;
+export type PaymentMethod = keyof typeof paymentLabels;
+/** payment was added in backup v13; expenses saved earlier have none. */
+export type Expense = { id:string; title:string; amount:string; currency:string; date:string; category:'food'|'transport'|'lodging'|'shopping'|'other'; disruptionId:string; receipt:'unknown'|'kept'|'needed'; note:string; payment?:PaymentMethod; returnItem?:ReturnItem; receiptImage?:string };
 /** JPEG data only; SVG and active content are never accepted. */
 export function isReceiptImage(value:unknown):value is string {
  if(typeof value!=='string' || value.length>700_000 || value.length<40 || !value.startsWith('data:image/jpeg;base64,/9j/')) return false;
@@ -16,7 +19,7 @@ export function isExpense(value:unknown):value is Expense {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const v=value as Expense;
   const text=(x:unknown,n:number):x is string => typeof x==='string' && x.length<=n;
-  if ((v.receiptImage !== undefined && !isReceiptImage(v.receiptImage)) || (v.returnItem !== undefined && !isReturnItem(v.returnItem)) || !text(v.id,200)||!v.id || !text(v.title,200)||!v.title.trim() || !text(v.amount,15)||!/^\d{1,10}(\.\d{1,2})?$/.test(v.amount) || !text(v.currency,3)||! /^[A-Z]{3}$/.test(v.currency) || !text(v.date,10) || !['food','transport','lodging','shopping','other'].includes(v.category) || !text(v.disruptionId,200) || !['unknown','kept','needed'].includes(v.receipt) || !text(v.note,500)) return false;
+  if ((v.receiptImage !== undefined && !isReceiptImage(v.receiptImage)) || (v.returnItem !== undefined && !isReturnItem(v.returnItem)) || !text(v.id,200)||!v.id || !text(v.title,200)||!v.title.trim() || !text(v.amount,15)||!/^\d{1,10}(\.\d{1,2})?$/.test(v.amount) || !text(v.currency,3)||! /^[A-Z]{3}$/.test(v.currency) || !text(v.date,10) || !['food','transport','lodging','shopping','other'].includes(v.category) || !text(v.disruptionId,200) || !['unknown','kept','needed'].includes(v.receipt) || !text(v.note,500) || (v.payment !== undefined && !Object.hasOwn(paymentLabels, v.payment))) return false;
   return !v.date || (/^\d{4}-\d{2}-\d{2}$/.test(v.date) && Number.isFinite(Date.parse(`${v.date}T00:00:00Z`)) && new Date(`${v.date}T00:00:00Z`).toISOString().slice(0,10)===v.date);
 }
 const toCents=(amount:string)=>{const [whole,fraction='']=amount.split('.');return BigInt(whole)*100n+BigInt((fraction+'00').slice(0,2));};
@@ -103,17 +106,58 @@ export function linkExpenseItems(items: CrossBorderItem[], expenseId: string, se
 }
 
 /** Shopping that may come home, in TWD via the user's own rates. A payment drops out only when every linked item stays abroad. */
-export function shoppingTotalInTwd(expenses:Expense[], items:CrossBorderItem[], rates:ExchangeRate[]) {
-  const staysAbroad=(expense:Expense)=>{const linked=items.filter(item=>item.expenseId===expense.id);return linked.length>0 && linked.every(item=>item.intent==='local'||item.intent==='leave');};
-  const counted=expenses.filter(expense=>expense.category==='shopping' && !staysAbroad(expense));
-  let cents=0n,converted=0;const missingRates:string[]=[];
-  for(const total of expenseTotals(counted)){
+/** Sums expenses in TWD with the user's own rates; a currency without a TWD rate is reported, never counted as zero. */
+export function sumInTwd(expenses:Expense[], rates:ExchangeRate[]) {
+  let cents=0n,converted=0;const unconverted:{currency:string;amount:string}[]=[];
+  for(const total of expenseTotals(expenses)){
     const rate=rates.find(r=>r.base===total.currency && r.target==='TWD');
-    if(total.currency!=='TWD' && !rate){missingRates.push(total.currency);continue;}
+    if(total.currency!=='TWD' && !rate){unconverted.push(total);continue;}
     cents+=toCents(rate ? estimateExchange(total.amount,rate.rate) : total.amount);
     converted++;
   }
-  return {count:counted.length, twd:converted ? fromCents(cents) : null, missingRates};
+  return {twd:converted ? fromCents(cents) : null, unconverted};
+}
+
+export function shoppingTotalInTwd(expenses:Expense[], items:CrossBorderItem[], rates:ExchangeRate[]) {
+  const staysAbroad=(expense:Expense)=>{const linked=items.filter(item=>item.expenseId===expense.id);return linked.length>0 && linked.every(item=>item.intent==='local'||item.intent==='leave');};
+  const counted=expenses.filter(expense=>expense.category==='shopping' && !staysAbroad(expense));
+  const {twd,unconverted}=sumInTwd(counted,rates);
+  return {count:counted.length, twd, missingRates:unconverted.map(total=>total.currency)};
+}
+
+export const expenseCategoryLabels:Record<Expense['category'],string>={food:'餐飲',transport:'交通',lodging:'住宿',shopping:'購物',other:'其他'};
+function totalsBy<K extends string>(expenses:Expense[], rates:ExchangeRate[], keys:K[], keyOf:(expense:Expense)=>K) {
+  return keys.map(key=>{const subset=expenses.filter(expense=>keyOf(expense)===key);return {key,count:subset.length,...sumInTwd(subset,rates)};}).filter(total=>total.count>0);
+}
+export function categoryTotalsInTwd(expenses:Expense[], rates:ExchangeRate[]) {
+  return totalsBy(expenses,rates,Object.keys(expenseCategoryLabels) as Expense['category'][],expense=>expense.category);
+}
+export function paymentTotalsInTwd(expenses:Expense[], rates:ExchangeRate[]) {
+  return totalsBy(expenses,rates,Object.keys(paymentLabels) as PaymentMethod[],expense=>expense.payment ?? 'unknown');
+}
+
+const dayNumber=(date:string)=>Date.parse(`${date}T00:00:00Z`)/86400000;
+/** 1-based day of the trip, or null when the date is missing or outside the trip. */
+export function tripDay(date:string, trip:{start:string;end:string}) {
+  if(!date||!trip.start||!trip.end||date<trip.start||date>trip.end)return null;
+  return dayNumber(date)-dayNumber(trip.start)+1;
+}
+export function tripLength(trip:{start:string;end:string}) {
+  return trip.start&&trip.end&&trip.end>=trip.start ? dayNumber(trip.end)-dayNumber(trip.start)+1 : 0;
+}
+/** Newest day first; undated expenses last. Within a day the latest entry comes first. */
+export function groupExpensesByDate(expenses:Expense[]) {
+  const groups=new Map<string,Expense[]>();
+  for(const expense of [...expenses].reverse()){const group=groups.get(expense.date)??[];group.push(expense);groups.set(expense.date,group);}
+  return [...groups].sort(([a],[b])=>!a?1:!b?-1:b.localeCompare(a)).map(([date,items])=>({date,items}));
+}
+export function localToday(now=new Date()) {
+  return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+}
+
+/** Meals, transport and lodging are used up on the trip; only purchases may be carried across a border. */
+export function mayCarryHome(expense: Pick<Expense,'category'>) {
+  return expense.category === 'shopping' || expense.category === 'other';
 }
 
 export function needsBorderReview(item: CrossBorderItem) {

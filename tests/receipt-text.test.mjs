@@ -39,3 +39,17 @@ test('從分享網址取出收據文字，保留其他參數',()=>{
  assert.deepEqual(readSharedReceipt('?receipt_title=Lens&receipt_url=https%3A%2F%2Fexample.com'),{text:'Lens\nhttps://example.com',rest:''});
  assert.equal(readSharedReceipt('?receipt_text='+'a'.repeat(20000)).text.length,10000);
 });
+test('從收據文字辨識付款方式，交通卡與行動支付優先於信用卡字樣',()=>{
+ const pay=t=>parseReceiptText(t).payment;
+ assert.equal(pay('合計 ¥500\nお預り ¥1,000\nお釣り ¥500'),'cash');
+ assert.equal(pay('合計 ¥500\nクレジット ¥500\nVISA'),'card');
+ assert.equal(pay('合計 ¥500\n交通系IC Suica ¥500'),'transit_card');
+ assert.equal(pay('합계 5,000원\n교통카드 T-money'),'transit_card');
+ assert.equal(pay('合計 ¥500\nPayPay ¥500'),'mobile');
+ assert.equal(pay('合計 ¥500'),undefined);
+});
+test('付款方式只填未記錄的欄位，已選的保留並告知',()=>{
+ const draft={payment:'card',items:[],missing:[]};const form={title:'',amount:'',currency:'JPY',date:'',note:'',category:'food',payment:'unknown'};
+ const a=applyReceiptDraft(form,draft);assert.equal(a.next.payment,'card');assert.ok(a.filled.includes('付款方式'));
+ const b=applyReceiptDraft({...form,payment:'cash'},draft);assert.equal(b.next.payment,'cash');assert.ok(b.kept.includes('付款方式'));
+});
