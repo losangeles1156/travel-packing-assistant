@@ -53,14 +53,20 @@ test('timeline and disruption review reuse the trip records without assuming imp
   await changes.getByLabel('新出發時區（選填）').fill('Asia/Tokyo');
   await changes.getByLabel('資訊來源').fill('航空公司通知');
   await changes.getByRole('button', { name: '確認記錄變動' }).click();
-  await changes.getByText('查看需要確認的事項').click();
-  await expect(changes.getByText('住宿測試聯絡', { exact: false })).toBeVisible();
-  await expect(changes.getByText('備用漫遊', { exact: false })).toBeVisible();
-  await expect(changes.getByText('不晚於新出發時間', { exact: false })).toBeVisible();
-  await expect(changes.getByText('不代表已受影響', { exact: false })).toBeVisible();
+  // The checklist is always rendered; the expanded review renders only after the async details toggle.
+  // Both repeat the stay contact and backup, so scope each assertion to the element it verifies.
+  const checklist = changes.getByRole('region', { name: '航班變動待辦' });
+  await expect(checklist.getByText('請聯絡 住宿測試聯絡', { exact: false })).toBeVisible();
+  await expect(checklist.getByText('備援：備用漫遊', { exact: false })).toBeVisible();
+  const review = changes.getByRole('group').filter({ hasText: '查看需要確認的事項' });
+  await review.getByText('查看需要確認的事項').click();
+  await expect(review.getByText('聯絡方式：住宿測試聯絡', { exact: false })).toBeVisible();
+  await expect(review.getByText('備援：備用漫遊', { exact: false })).toBeVisible();
+  await expect(review.getByText('不晚於新出發時間', { exact: false })).toBeVisible();
+  await expect(review.getByText('不代表已受影響', { exact: false })).toBeVisible();
   await page.getByText('已儲存至本機', { exact: true }).waitFor();
   await page.reload();
   await expect(page.getByLabel('旅程時間軸').getByText('測試住宿')).toBeVisible();
-  await page.getByRole('region', { name: '旅程變動' }).getByText('查看需要確認的事項').click();
-  await expect(page.getByText('備用漫遊', { exact: false }).first()).toBeVisible();
+  await review.getByText('查看需要確認的事項').click();
+  await expect(review.getByText('備援：備用漫遊', { exact: false })).toBeVisible();
 });
