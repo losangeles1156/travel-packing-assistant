@@ -47,7 +47,7 @@ export default function ReturnCheck({ expenses, items, rates, onIntent }: {
       <h3>購物總額試算</h3>
       <p className="return-check-total"><strong>{goods.twd === null ? '尚未換算' : `約 ${ntd(goods.twd)}`}</strong>／申報門檻：總值逾 {ntd(TW_GOODS_DECLARATION_TWD)}</p>
       <p>{goodsMessage}</p>
-      {goods.missingRates.length > 0 && <p>{goods.missingRates.join('、')} 的支出還沒有換成 TWD 的匯率，未計入。可在「我的旅程」的匯率估算新增，例如 1 {goods.missingRates[0]} = ? TWD。</p>}
+      {goods.missingRates.length > 0 && <p>{goods.missingRates.join('、')} 的支出還沒有換成 TWD 的匯率，未計入。可在本頁「匯率估算」新增，例如 1 {goods.missingRates[0]} = ? TWD。</p>}
       <p className="return-check-note">依你記錄的購物支出與匯率估算；標記為不帶回或在當地使用的物品不計入。海關以完稅價格認定，結果僅供參考。</p>
     </div>}
 

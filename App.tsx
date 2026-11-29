@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import GeneratorTab from './components/GeneratorTab';
-import CrossBorderTab from './components/CrossBorderTab';
+import LedgerTab, { type LedgerContext } from './components/LedgerTab';
 import LocalBackup from './components/LocalBackup';
 import UpdateNotice from './components/UpdateNotice';
 import ReminderExport from './components/ReminderExport';
@@ -32,6 +32,7 @@ function App() {
   const [toolsOpen, setToolsOpen] = useState(false);
   const [receiptRequest, setReceiptRequest] = useState<ReceiptRequest | null>(null);
   const [bookingRequest, setBookingRequest] = useState<ReceiptRequest | null>(null);
+  const [ledgerContext, setLedgerContext] = useState<LedgerContext | null>(null);
   const flushRef = useRef<(() => Promise<void>) | null>(null);
   const registerFlush = useCallback((flush: (() => Promise<void>) | null) => { flushRef.current = flush; }, []);
   const flush = async () => { if (flushRef.current) await flushRef.current(); };
@@ -81,6 +82,10 @@ function App() {
     setCrossBorderItems(newItems);
   }, []);
 
+  useEffect(() => {
+    if (receiptRequest && ledgerContext?.listId) setActiveTab(Tab.SHOPPING);
+  }, [receiptRequest, ledgerContext?.listId]);
+
   const handleTabChange = async (tab: Tab) => {
     try { await flush(); } catch { return; }
     setActiveTab(tab);
@@ -123,8 +128,8 @@ function App() {
       {/* Main Content */}
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 py-6">
         <div className="animate-fade-in-up">
-            <div hidden={activeTab !== Tab.GENERATOR}><GeneratorTab key={storageRevision} registerFlush={registerFlush} onStorageError={setStorageError} expenses={expenses} crossBorderItems={crossBorderItems} exchangeRates={exchangeRates} onShoppingChange={handleShoppingChange} onRatesChange={setExchangeRates} onCountryChange={setTripCountry} onNavigateToShopping={() => handleTabChange(Tab.SHOPPING)} receiptRequest={receiptRequest} onReceiptRequestHandled={() => setReceiptRequest(null)} bookingRequest={bookingRequest} onBookingRequestHandled={() => setBookingRequest(null)} /></div>
-            {activeTab === Tab.SHOPPING && <CrossBorderTab expenses={expenses} items={crossBorderItems} rates={exchangeRates} defaultDestination={tripCountry === 'JP' ? 'TW' : 'unknown'} onChange={setCrossBorderItems} onReceiptCapture={async () => { await handleTabChange(Tab.GENERATOR); setReceiptRequest({ id: Date.now(), text: '' }); }} />}
+            <div hidden={activeTab !== Tab.GENERATOR}><GeneratorTab key={storageRevision} registerFlush={registerFlush} onStorageError={setStorageError} expenses={expenses} crossBorderItems={crossBorderItems} exchangeRates={exchangeRates} onShoppingChange={handleShoppingChange} onRatesChange={setExchangeRates} onCountryChange={setTripCountry} onNavigateToShopping={() => handleTabChange(Tab.SHOPPING)} receiptRequest={receiptRequest} onLedgerContext={setLedgerContext} bookingRequest={bookingRequest} onBookingRequestHandled={() => setBookingRequest(null)} /></div>
+            {activeTab === Tab.SHOPPING && <LedgerTab context={ledgerContext} expenses={expenses} items={crossBorderItems} rates={exchangeRates} defaultDestination={tripCountry === 'JP' ? 'TW' : 'unknown'} receiptRequest={receiptRequest} onReceiptRequestHandled={() => setReceiptRequest(null)} onExpensesChange={handleShoppingChange} onItemsChange={setCrossBorderItems} onRatesChange={setExchangeRates} onOpenJourney={() => void handleTabChange(Tab.GENERATOR)} />}
             {activeTab === Tab.REGULATIONS && <div className="secondary-screen"><RegulationsTab /></div>}
             {activeTab === Tab.ADMIN && adminEnabled && <AdminDashboardTab />}
         </div>
@@ -135,6 +140,7 @@ function App() {
         <div className="max-w-md mx-auto flex justify-around items-center h-16">
           <button 
             onClick={() => handleTabChange(Tab.GENERATOR)}
+              aria-current={activeTab === Tab.GENERATOR ? 'page' : undefined}
             className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-colors ${activeTab === Tab.GENERATOR ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'}`}
           >
             <div className={`text-xl mb-0.5 ${activeTab === Tab.GENERATOR ? 'transform -translate-y-1 transition-transform' : ''}`}>
@@ -145,6 +151,7 @@ function App() {
           
           <button 
             onClick={() => handleTabChange(Tab.REGULATIONS)}
+              aria-current={activeTab === Tab.REGULATIONS ? 'page' : undefined}
             className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-colors ${activeTab === Tab.REGULATIONS ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'}`}
           >
             <div className={`text-xl mb-0.5 ${activeTab === Tab.REGULATIONS ? 'transform -translate-y-1 transition-transform' : ''}`}>
@@ -155,6 +162,7 @@ function App() {
           
           <button
             onClick={() => handleTabChange(Tab.SHOPPING)}
+              aria-current={activeTab === Tab.SHOPPING ? 'page' : undefined}
             className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-colors ${activeTab === Tab.SHOPPING ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'}`}
           >
              <div className={`text-xl mb-0.5 ${activeTab === Tab.SHOPPING ? 'transform -translate-y-1 transition-transform' : ''}`}>
@@ -166,6 +174,7 @@ function App() {
           {adminEnabled && (
             <button 
               onClick={() => handleTabChange(Tab.ADMIN)}
+              aria-current={activeTab === Tab.ADMIN ? 'page' : undefined}
               className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-colors ${activeTab === Tab.ADMIN ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'}`}
             >
               <div className={`text-xl mb-0.5 ${activeTab === Tab.ADMIN ? 'transform -translate-y-1 transition-transform' : ''}`}>

@@ -28,7 +28,8 @@ import { CLOUD_FEATURES_ENABLED } from '../services/featureFlags';
 import { listRepository } from '../infrastructure/listRepository';
 import GuardianPanel from './GuardianPanel';
 import JourneyOverview from './JourneyOverview';
-import TripExpenses from './TripExpenses';
+import LedgerShortcut from './LedgerShortcut';
+import type { LedgerContext } from './LedgerTab';
 import EmergencyCard from './EmergencyCard';
 import type { ReceiptRequest } from '../domain/receiptText';
 import { migrateExpenseItems, needsBorderReview, type CrossBorderItem, type Expense, type ExchangeRate } from '../domain/expenses';
@@ -44,11 +45,10 @@ import type { TravelProtection } from '../domain/travelProtection';
 import { emptyGuardian, initialRules, markChangedRules, markDocumentChanges, markScheduleChanges, type GuardianState } from '../domain/guardian';
 import { isValidTimeZone } from '../domain/timezone';
 
-type Props = { registerFlush: (flush: (() => Promise<void>) | null) => void; onStorageError: (message: string) => void; expenses: Expense[]; crossBorderItems: CrossBorderItem[]; exchangeRates: ExchangeRate[]; onShoppingChange: (expenses: Expense[], items: CrossBorderItem[]) => void; onRatesChange: (rates: ExchangeRate[]) => void; onCountryChange: (country: string) => void; onNavigateToShopping?: () => void; receiptRequest?: ReceiptRequest | null; onReceiptRequestHandled?: () => void; bookingRequest?: ReceiptRequest | null; onBookingRequestHandled?: () => void };
-const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses, crossBorderItems, exchangeRates, onShoppingChange, onRatesChange, onCountryChange, onNavigateToShopping, receiptRequest, onReceiptRequestHandled, bookingRequest, onBookingRequestHandled }) => {
+type Props = { registerFlush: (flush: (() => Promise<void>) | null) => void; onStorageError: (message: string) => void; expenses: Expense[]; crossBorderItems: CrossBorderItem[]; exchangeRates: ExchangeRate[]; onShoppingChange: (expenses: Expense[], items: CrossBorderItem[]) => void; onRatesChange: (rates: ExchangeRate[]) => void; onCountryChange: (country: string) => void; onNavigateToShopping?: () => void; receiptRequest?: ReceiptRequest | null; onLedgerContext?: (context: LedgerContext) => void; bookingRequest?: ReceiptRequest | null; onBookingRequestHandled?: () => void };
+const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses, crossBorderItems, exchangeRates, onShoppingChange, onRatesChange, onCountryChange, onNavigateToShopping, receiptRequest, onLedgerContext, bookingRequest, onBookingRequestHandled }) => {
   const [step, setStep] = useState<number>(0); // 0: Input, 1: Customize, 2: Result
   const [journeySection, setJourneySection] = useState<'overview' | 'packing'>('overview');
-  const [expenseReceipt, setExpenseReceipt] = useState<ReceiptRequest | null>(null);
   const [documentImport, setDocumentImport] = useState<ReceiptRequest | null>(null);
   const [disruptionOpenRequest, setDisruptionOpenRequest] = useState(0);
   const [startError, setStartError] = useState<{field:'destination'|'start'|'end'; message:string} | null>(null);
@@ -447,12 +447,8 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
 
 
   useEffect(() => {
-    if (!receiptRequest || !activeListId || step === 0) return;
-    setStep(1);
-    setJourneySection('overview');
-    setExpenseReceipt(receiptRequest);
-    onReceiptRequestHandled?.();
-  }, [receiptRequest, activeListId, step]);
+    onLedgerContext?.({ listId: activeListId && step !== 0 ? activeListId : null, trip: dates, destination, disruptions });
+  }, [activeListId, step, dates.start, dates.end, destination, disruptions]);
 
   useEffect(() => {
     if (!bookingRequest || !activeListId || step === 0) return;
@@ -1260,7 +1256,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
       <div className="journey-meta"><p role="status" aria-live="polite" className="save-indicator">{saveStatus === 'saving' ? '正在儲存至本機…' : saveStatus === 'error' ? '本機儲存失敗，請保留此頁。' : '已儲存至本機'}</p><button type="button" onClick={() => void resetToNewTrip()}>切換／新增旅程</button></div>
       <div hidden={journeySection !== 'overview'}>
       <JourneyOverview borderReviewCount={crossBorderItems.filter(needsBorderReview).length} weights={luggageWeights} documents={documents} protection={travelProtection} onNavigate={area => {
-        if (area === 'shopping') { onNavigateToShopping?.(); return; }
+        if (area === 'shopping' || area === 'expenses') { onNavigateToShopping?.(); return; }
         if (area === 'packing') { setJourneySection('packing'); handleFinish(); window.scrollTo({top:0}); return; }
         if (area === 'disruptions') setDisruptionOpenRequest(value => value + 1);
         const target = document.getElementById(`journey-${area}`);
@@ -1288,10 +1284,10 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
       </details>
       <div id="journey-emergency" tabIndex={-1}><EmergencyCard country={tripCountry} destination={destination} documents={documents} protection={travelProtection} onEdit={area => { const target = document.getElementById(`journey-${area}`); target?.scrollIntoView({behavior:'smooth',block:'start'}); target?.focus({preventScroll:true}); }} /></div>
       <div id="journey-documents" tabIndex={-1}><TripDocuments key={`documents-${activeListId ?? 'new'}`} importRequest={documentImport} documents={documents} onChange={(next,kind)=>{setDocuments(next);setGuardian(prev=>markDocumentChanges(prev,kind));}} /></div>
-      <div id="journey-disruptions" tabIndex={-1}><TripDisruptions key={`disruptions-${activeListId ?? 'new'}`} documents={documents} disruptions={disruptions} transportPlans={transportPlans} protection={travelProtection} expenses={expenses} onNavigate={area => { const target = document.getElementById(`journey-${area}`); target?.scrollIntoView({behavior:'smooth',block:'start'}); target?.focus({preventScroll:true}); }} openRequest={disruptionOpenRequest} onChange={next=>{setDisruptions(next);setGuardian(prev=>markDocumentChanges(prev,'flight'));}} /></div>
+      <div id="journey-disruptions" tabIndex={-1}><TripDisruptions key={`disruptions-${activeListId ?? 'new'}`} documents={documents} disruptions={disruptions} transportPlans={transportPlans} protection={travelProtection} expenses={expenses} onNavigate={area => { if (area === 'expenses') { onNavigateToShopping?.(); return; } const target = document.getElementById(`journey-${area}`); target?.scrollIntoView({behavior:'smooth',block:'start'}); target?.focus({preventScroll:true}); }} openRequest={disruptionOpenRequest} onChange={next=>{setDisruptions(next);setGuardian(prev=>markDocumentChanges(prev,'flight'));}} /></div>
       <div id="journey-transport" tabIndex={-1}><TransportPlans key={`transport-${activeListId ?? 'new'}`} documents={documents} plans={transportPlans} onChange={next=>{setTransportPlans(next);setGuardian(prev=>markDocumentChanges(prev,'flight'));}} /></div>
       <div id="journey-protection" tabIndex={-1}><TravelProtectionPanel key={`protection-${activeListId ?? 'new'}`} value={travelProtection} disruptions={disruptions} onChange={next=>{setTravelProtection(next);setGuardian(prev=>prev.tasks.G2 ? {...prev,tasks:{...prev.tasks,G2:{...prev.tasks.G2,needsReview:true}}} : prev);}} /></div>
-      <div id="journey-expenses" tabIndex={-1}><TripExpenses key={`expenses-${activeListId ?? 'new'}`} expenses={expenses} disruptions={disruptions} rates={exchangeRates} onRatesChange={onRatesChange} items={crossBorderItems} defaultDestination={tripCountry === 'JP' ? 'TW' : 'unknown'} trip={dates} receiptRequest={expenseReceipt} onChange={(newExpenses,newItems)=>onShoppingChange(newExpenses,newItems)} /></div>
+      <LedgerShortcut expenses={expenses} rates={exchangeRates} onOpen={() => onNavigateToShopping?.()} />
       <div id="journey-checks" tabIndex={-1}><GuardianPanel suggestions={{
         destination,
         device: travelProtection?.device || '',

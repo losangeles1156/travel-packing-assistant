@@ -10,13 +10,12 @@ type RiskExpense = {
   linked: boolean;
 };
 
-export default function CrossBorderTab({ expenses, items, rates, defaultDestination, onChange, onReceiptCapture }: {
+export default function CrossBorderTab({ expenses, items, rates, defaultDestination, onChange }: {
   expenses: Expense[];
   items: CrossBorderItem[];
   rates: ExchangeRate[];
   defaultDestination: CrossBorderItem['destination'];
   onChange: (items: CrossBorderItem[]) => void;
-  onReceiptCapture: () => void;
 }) {
   const [draft, setDraft] = useState<CrossBorderItem>();
   const [notice, setNotice] = useState('');
@@ -76,11 +75,6 @@ export default function CrossBorderTab({ expenses, items, rates, defaultDestinat
   }
 
   return <div className="cross-border-tab">
-    <section className="receipt-capture-card" aria-labelledby="receipt-capture-title">
-      <i className="fa-solid fa-receipt" aria-hidden="true" />
-      <div><h2 id="receipt-capture-title">記一筆購物</h2><p>拍下收據、把文字分享給 App，自動記帳並檢查能不能帶回台灣。</p></div>
-      <button type="button" onClick={onReceiptCapture}><i className="fa-solid fa-camera" aria-hidden="true" /> 拍收據記帳</button>
-    </section>
     {hasProhibited && <div className="cb-prohibited-banner" role="alert">
       <i className="fa-solid fa-triangle-exclamation" aria-hidden="true" />
       <div><strong>注意：消費紀錄中包含可能禁止攜帶入境的品項</strong>
@@ -103,7 +97,7 @@ export default function CrossBorderTab({ expenses, items, rates, defaultDestinat
         </article>)}
       </div> : expenses.length > 0
         ? <p className="trip-documents-empty">目前的消費紀錄中未偵測到需要特別注意的物品。</p>
-        : <p className="trip-documents-empty">尚未記錄旅途支出。請在「我的旅程」頁面記帳，系統會自動偵測需要注意的物品。</p>}
+        : <p className="trip-documents-empty">尚未記錄旅途支出。在上方記帳後，系統會自動偵測需要注意的物品。</p>}
     </section>
 
     <section className="trip-documents" aria-label="跨境物品清單">

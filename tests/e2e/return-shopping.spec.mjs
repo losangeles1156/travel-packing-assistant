@@ -8,7 +8,7 @@ test('several cross-border items link to one payment and survive plan changes an
   const ledgerTab = page.getByRole('button',{name:'旅遊記帳',exact:true});
   const checklist = page.getByRole('region',{name:'跨境物品清單'});
   const pending = page.getByRole('region',{name:'出發前待確認'});
-  const expenses = page.getByRole('region',{name:'旅途記帳'});
+  const expenses = page.getByRole('region',{name:'支出明細'});
 
   await ledgerTab.click();
   for (const [title,intent] of [['牛肉風味泡麵','carry'],['果汁','local'],['日本酒','carry']]) {
@@ -23,7 +23,8 @@ test('several cross-border items link to one payment and survive plan changes an
 
   await journeyTab.click();
   await expect(pending).toContainText('2 件待確認');
-  await expenses.getByRole('button',{name:'＋ 新增支出'}).click();
+  await ledgerTab.click();
+  await page.getByRole('button',{name:'＋ 新增支出'}).click();
   await expenses.getByLabel('支出名稱').fill('便利商店收據');
   await expenses.getByLabel('金額').fill('1200');
   await expenses.getByLabel('幣別（三碼）').fill('JPY');
@@ -43,6 +44,7 @@ test('several cross-border items link to one payment and survive plan changes an
   await page.getByText('已儲存至本機',{exact:true}).waitFor();
   await page.reload();
   await expect(pending).toContainText('1 件待確認');
+  await ledgerTab.click();
   await expect(expenses.getByLabel('各幣別支出合計')).toContainText('1200.00');
 
   page.once('dialog',dialog=>dialog.accept());
@@ -56,7 +58,8 @@ test('return check sums shopping in TWD and turns an undecided item into a decla
   await page.goto('/');
   await page.getByLabel('目的地').fill('東京');
   await page.getByRole('button',{name:'建立旅程'}).click();
-  const expenses = page.getByRole('region',{name:'旅途記帳'});
+  await page.getByRole('button',{name:'旅遊記帳',exact:true}).click();
+  const expenses = page.getByRole('region',{name:'支出明細'});
   await expenses.getByText('匯率估算（手動輸入）').click();
   await expenses.getByLabel('原幣（三碼）').fill('JPY');
   await expenses.getByLabel('目標幣（三碼）').fill('TWD');
@@ -65,7 +68,7 @@ test('return check sums shopping in TWD and turns an undecided item into a decla
   await expenses.getByLabel('匯率來源').fill('測試牌告');
   await expenses.getByRole('button',{name:'儲存匯率'}).click();
   for (const [title,amount] of [['藥妝店',150000],['和牛',20000]]) {
-    await expenses.getByRole('button',{name:'＋ 新增支出'}).click();
+    await page.getByRole('button',{name:'＋ 新增支出'}).click();
     await expenses.getByLabel('支出名稱').fill(title);
     await expenses.getByLabel('金額').fill(String(amount));
     await expenses.getByLabel('幣別（三碼）').fill('JPY');
@@ -74,7 +77,6 @@ test('return check sums shopping in TWD and turns an undecided item into a decla
   }
   await expenses.getByRole('button',{name:'加入跨境檢核'}).click();
 
-  await page.getByRole('button',{name:'旅遊記帳',exact:true}).click();
   const check = page.getByRole('region',{name:'回台入境前檢查'});
   await expect(check).toContainText('還沒決定要不要帶回（1）');
   await expect(check).toContainText('約 NT$35,700');
