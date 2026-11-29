@@ -4,7 +4,7 @@ const {classifyReturnItems,expenseReturnCategories,prohibitedReturnCategories,go
 const input=value=>({value,source:'user',confirmedAt:'2026-11-07T00:00:00Z'});
 const cases=[['牛肉乾','animal'],['豬肉鬆','animal'],['雞蛋','animal'],['香腸','animal'],['火腿','animal'],['新鮮水果','plant'],['種子','plant'],['蔬菜','plant'],['盆栽','plant'],['鮮花','plant'],['處方藥','medicine'],['成藥','medicine'],['藥品','medicine'],['清酒','alcohol_tobacco'],['啤酒','alcohol_tobacco'],['香菸','alcohol_tobacco'],['雪茄','alcohol_tobacco'],['現金','currency'],['外幣','currency'],['黃金','currency'],['植物奶',null],['肉色襪子',null],['普通衣服',null],
   ['草莓一盒','plant'],['青森蘋果','plant'],['水蜜桃','plant'],['哈密瓜','plant'],['夕張メロン','plant'],['いちご','plant'],['シャインマスカット','plant'],['딸기','plant'],['귤 1kg','plant'],['北海道野菜','plant'],
-  ['和牛','animal'],['松阪牛肉','animal'],['豚骨ラーメン','animal'],['ビーフジャーキー','animal'],['温泉卵','animal'],['소고기','animal'],['육포','animal'],
+  ['和牛','animal'],['松阪牛肉','animal'],['豚骨ラーメン','animal'],['ビーフジャーキー','animal'],['温泉卵','animal'],['소고기','animal'],['육포','animal'],['馬肉燻製禮盒','animal'],['馬刺し','animal'],['鹿肉乾','animal'],
   ['目薬','medicine'],['感冒藥','medicine'],['葡萄酒','alcohol_tobacco'],['焼酎','alcohol_tobacco'],['소주','alcohol_tobacco'],
   ['蘋果手機',null],['草莓大福',null],['芒果乾',null],['乾燥芒果',null],['ドライマンゴー',null],['いちご大福',null],['柿の種',null],['白桃果凍',null],['水果糖',null],['딸기 우유',null],['鴨舌帽',null],['牛舌餅',null],['雞蛋糕',null],['たまごっち',null],['肉桂捲',null],['桃園機場',null]];
 for(const [item,expected] of cases)test(`回程分類：${item}`,()=>{const r=classifyReturnItems({returnDestination:input('測試地'),returnItems:input(item)});assert.deepEqual(r.categories.map(x=>x.id),expected?[expected]:[]);assert.match(r.action,/仍須/)});
