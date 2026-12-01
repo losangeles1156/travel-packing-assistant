@@ -19,7 +19,7 @@ test('shared flight confirmation lists each flight for review before it is saved
   const docs = page.getByRole('region', { name: '航班與住宿' });
   await expect(docs.getByText('辨識到 2 筆', { exact: false })).toBeVisible();
   expect(page.url()).not.toContain('receipt_text');
-  await expect(page.getByRole('region', { name: '支出明細' }).getByLabel('收據文字')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await docs.getByRole('button', { name: /檢查後加入：長榮航空 BR198/ }).click();
   await expect(docs.getByLabel('航班號碼（選填）')).toHaveValue('BR198');
   await expect(docs.getByLabel('出發機場')).toHaveValue('TPE');

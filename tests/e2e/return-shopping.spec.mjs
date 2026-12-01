@@ -1,16 +1,20 @@
 import { test, expect } from '@playwright/test';
 
+const ledgerTab = page => page.getByRole('button',{name:'旅遊記帳',exact:true});
+const journeyTab = page => page.getByRole('button',{name:'我的旅程',exact:true});
+const showOverview = page => page.getByRole('group',{name:'帳本檢視'}).getByRole('button',{name:'旅程總覽'}).click();
+const showDaily = page => page.getByRole('group',{name:'帳本檢視'}).getByRole('button',{name:'每日帳本'}).click();
+
 test('several cross-border items link to one payment and survive plan changes and payment deletion', async ({page}) => {
   await page.goto('/');
   await page.getByLabel('目的地').fill('大阪');
   await page.getByRole('button',{name:'建立旅程'}).click();
-  const journeyTab = page.getByRole('button',{name:'我的旅程',exact:true});
-  const ledgerTab = page.getByRole('button',{name:'旅遊記帳',exact:true});
   const checklist = page.getByRole('region',{name:'跨境物品清單'});
   const pending = page.getByRole('region',{name:'出發前待確認'});
-  const expenses = page.getByRole('region',{name:'支出明細'});
+  const daily = page.getByRole('region',{name:'每日帳本'});
 
-  await ledgerTab.click();
+  await ledgerTab(page).click();
+  await showOverview(page);
   for (const [title,intent] of [['牛肉風味泡麵','carry'],['果汁','local'],['日本酒','carry']]) {
     await checklist.getByRole('button',{name:'＋ 手動新增物品'}).click();
     await checklist.getByLabel('商品名稱').fill(title);
@@ -21,35 +25,40 @@ test('several cross-border items link to one payment and survive plan changes an
   await expect(checklist.getByText(/先補品項與總數量/)).toBeVisible();
   await expect(checklist).toContainText('2 件待確認');
 
-  await journeyTab.click();
+  await journeyTab(page).click();
   await expect(pending).toContainText('2 件待確認');
-  await ledgerTab.click();
-  await page.getByRole('button',{name:'＋ 新增支出'}).click();
-  await expenses.getByLabel('支出名稱').fill('便利商店收據');
-  await expenses.getByLabel('金額').fill('1200');
-  await expenses.getByLabel('幣別（三碼）').fill('JPY');
-  for (const title of ['牛肉風味泡麵','果汁','日本酒']) await expenses.getByRole('checkbox',{name:title}).check();
-  await expenses.getByRole('button',{name:'儲存支出'}).click();
-  await expect(expenses.getByLabel('各幣別支出合計')).toContainText('1200.00');
-  await expect(expenses.getByText('連結物品：牛肉風味泡麵、果汁、日本酒')).toBeVisible();
+  await ledgerTab(page).click();
+  await showDaily(page);
+  await page.getByRole('button',{name:'記一筆'}).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('名稱').fill('便利商店收據');
+  await sheet.getByLabel('金額',{exact:true}).fill('1200');
+  await sheet.getByLabel('幣別（三碼）').fill('JPY');
+  await sheet.getByText('更多：備註',{exact:false}).click();
+  for (const title of ['牛肉風味泡麵','果汁','日本酒']) await sheet.getByRole('checkbox',{name:title}).check();
+  await sheet.getByRole('button',{name:'記下這筆'}).click();
+  const row = daily.getByRole('button',{name:/^編輯 便利商店收據/});
+  await expect(row).toContainText('要帶回');
 
-  await ledgerTab.click();
+  await showOverview(page);
+  await expect(page.getByLabel('各幣別支出合計')).toContainText('1200.00');
   await checklist.getByRole('button',{name:'編輯 牛肉風味泡麵'}).click();
   await checklist.getByLabel('預計怎麼處理').selectOption('leave');
   await checklist.getByRole('button',{name:'儲存物品'}).click();
   await expect(checklist).toContainText('1 件待確認');
   await expect(checklist.getByText('不攜帶 · 已連結支出')).toBeVisible();
 
-  await journeyTab.click();
+  await journeyTab(page).click();
   await page.getByText('已儲存至本機',{exact:true}).waitFor();
   await page.reload();
   await expect(pending).toContainText('1 件待確認');
-  await ledgerTab.click();
-  await expect(expenses.getByLabel('各幣別支出合計')).toContainText('1200.00');
-
+  await ledgerTab(page).click();
+  await row.click();
+  for (const title of ['牛肉風味泡麵','果汁','日本酒']) await expect(page.getByRole('dialog').getByRole('checkbox',{name:title})).toBeChecked();
   page.once('dialog',dialog=>dialog.accept());
-  await expenses.getByRole('button',{name:'刪除 便利商店收據'}).click();
-  await ledgerTab.click();
+  await page.getByRole('dialog').getByRole('button',{name:'刪除 便利商店收據'}).click();
+  await expect(row).toHaveCount(0);
+  await showOverview(page);
   await expect(checklist.getByRole('heading',{name:'牛肉風味泡麵'})).toBeVisible();
   await expect(checklist.getByText('不攜帶 · 未連結支出')).toBeVisible();
 });
@@ -58,25 +67,28 @@ test('return check sums shopping in TWD and turns an undecided item into a decla
   await page.goto('/');
   await page.getByLabel('目的地').fill('東京');
   await page.getByRole('button',{name:'建立旅程'}).click();
-  await page.getByRole('button',{name:'旅遊記帳',exact:true}).click();
-  const expenses = page.getByRole('region',{name:'支出明細'});
-  await expenses.getByText('匯率估算（手動輸入）').click();
-  await expenses.getByLabel('原幣（三碼）').fill('JPY');
-  await expenses.getByLabel('目標幣（三碼）').fill('TWD');
-  await expenses.getByLabel('每 1 原幣的匯率').fill('0.21');
-  await expenses.getByLabel('匯率日期').fill('2026-11-25');
-  await expenses.getByLabel('匯率來源').fill('測試牌告');
-  await expenses.getByRole('button',{name:'儲存匯率'}).click();
+  await ledgerTab(page).click();
+  await showOverview(page);
+  const overview = page.locator('.ledger-overview');
+  await overview.getByText('匯率估算（手動輸入）').click();
+  await overview.getByLabel('原幣（三碼）').fill('JPY');
+  await overview.getByLabel('目標幣（三碼）').fill('TWD');
+  await overview.getByLabel('每 1 原幣的匯率').fill('0.21');
+  await overview.getByLabel('匯率日期').fill('2026-11-25');
+  await overview.getByLabel('匯率來源').fill('測試牌告');
+  await overview.getByRole('button',{name:'儲存匯率'}).click();
   for (const [title,amount] of [['藥妝店',150000],['和牛',20000]]) {
-    await page.getByRole('button',{name:'＋ 新增支出'}).click();
-    await expenses.getByLabel('支出名稱').fill(title);
-    await expenses.getByLabel('金額').fill(String(amount));
-    await expenses.getByLabel('幣別（三碼）').fill('JPY');
-    await expenses.getByLabel('分類').selectOption('shopping');
-    await expenses.getByRole('button',{name:'儲存支出'}).click();
+    await page.getByRole('button',{name:'記一筆'}).click();
+    const sheet = page.getByRole('dialog');
+    await sheet.getByLabel('名稱').fill(title);
+    await sheet.getByLabel('金額',{exact:true}).fill(String(amount));
+    await sheet.getByLabel('幣別（三碼）').fill('JPY');
+    await sheet.getByRole('group',{name:'分類'}).getByRole('button',{name:'購物'}).click();
+    await sheet.getByRole('button',{name:'記下這筆'}).click();
   }
-  await expenses.getByRole('button',{name:'加入跨境檢核'}).click();
+  await page.locator('.expense-risk-alert').getByRole('button',{name:'加入跨境檢核'}).click();
 
+  await showOverview(page);
   const check = page.getByRole('region',{name:'回台入境前檢查'});
   await expect(check).toContainText('還沒決定要不要帶回（1）');
   await expect(check).toContainText('約 NT$35,700');

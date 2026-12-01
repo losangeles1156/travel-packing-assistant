@@ -151,16 +151,18 @@ export function groupExpensesByDate(expenses:Expense[]) {
   for(const expense of [...expenses].reverse()){const group=groups.get(expense.date)??[];group.push(expense);groups.set(expense.date,group);}
   return [...groups].sort(([a],[b])=>!a?1:!b?-1:b.localeCompare(a)).map(([date,items])=>({date,items}));
 }
-/** Shopping per trip day in TWD; shopping dated outside the trip or undated is reported separately. */
-export function dailyShoppingInTwd(expenses:Expense[], rates:ExchangeRate[], trip:{start:string;end:string}) {
-  const shopping=expenses.filter(expense=>expense.category==='shopping');
-  const days=Array.from({length:tripLength(trip)},(_,index)=>{
-    const date=new Date((dayNumber(trip.start)+index)*86400000).toISOString().slice(0,10);
-    const subset=shopping.filter(expense=>expense.date===date);
+/** Per trip day in TWD for the expenses `include` keeps; anything dated outside the trip or undated is reported separately. */
+export function dailyTotalsInTwd(expenses:Expense[], rates:ExchangeRate[], trip:{start:string;end:string}, include:(expense:Expense)=>boolean=()=>true) {
+  const chosen=expenses.filter(include);
+  const days=tripDates(trip).map((date,index)=>{
+    const subset=chosen.filter(expense=>expense.date===date);
     return {day:index+1,date,count:subset.length,...sumInTwd(subset,rates)};
   });
-  const outside=shopping.filter(expense=>tripDay(expense.date,trip)===null);
+  const outside=chosen.filter(expense=>tripDay(expense.date,trip)===null);
   return {days,outside:{count:outside.length,...sumInTwd(outside,rates)}};
+}
+export function tripDates(trip:{start:string;end:string}) {
+  return Array.from({length:tripLength(trip)},(_,index)=>new Date((dayNumber(trip.start)+index)*86400000).toISOString().slice(0,10));
 }
 
 export const carryStateLabels={carry:'要帶回',undecided:'尚未決定',local:'在當地用掉',unmarked:'尚未標記'} as const;
