@@ -5,11 +5,12 @@ import { TW_GOODS_DECLARATION_TWD } from '../../domain/returnItems';
 const amount = (value: number) => Math.round(value).toLocaleString('en-US');
 
 /** Shopping that comes home, measured against Taiwan's NT$35,000 declaration threshold. */
-export default function DeclareMeter({ expenses, items, rates, tripCurrency }: {
+export default function DeclareMeter({ expenses, items, rates, tripCurrency, onOpenCustoms }: {
   expenses: Expense[];
   items: CrossBorderItem[];
   rates: ExchangeRate[];
   tripCurrency?: string;
+  onOpenCustoms?: () => void;
 }) {
   const goods = shoppingTotalInTwd(expenses, items, rates);
   const twd = goods.count === 0 ? 0 : goods.twd === null ? null : Number(goods.twd);
@@ -31,5 +32,6 @@ export default function DeclareMeter({ expenses, items, rates, tripCurrency }: {
       <span>{over ? '已超過門檻：入境要填申報單、走紅線' : remaining === null ? '補上匯率後才能對照門檻' : `還差約 NT$${amount(remaining)}${local !== null ? `（約 ${tripCurrency} ${amount(local)}）` : ''}`}</span>
       <strong>NT${amount(TW_GOODS_DECLARATION_TWD)}</strong>
     </p>
+    {onOpenCustoms && <button type="button" className="rt-link declare-link" onClick={onOpenCustoms}>T05 回程入境台灣：決定帶回與申報 →</button>}
   </section>;
 }

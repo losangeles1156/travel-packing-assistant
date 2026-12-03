@@ -6,6 +6,8 @@ test('verified references show scope and ambiguous food remains a review item',a
   await expect(page.getByRole('heading',{name:'法規查詢'})).toBeVisible();
   const power=page.locator('article').filter({has:page.getByRole('heading',{name:'行動電源',exact:true})});
   await expect(power).toContainText('每人限帶 2 個');
+  await expect(power.getByRole('listitem').filter({hasText:'託運'})).toContainText('不可');
+  await power.getByText('說明與官方來源').click();
   await expect(power.getByRole('link',{name:'民航局：行動電源公告'})).toHaveAttribute('href',/caa\.gov\.tw/);
   const blades=page.locator('article').filter({has:page.getByRole('heading',{name:'刀具與剪刀',exact:true})});
   await expect(blades).toContainText('6 公分');

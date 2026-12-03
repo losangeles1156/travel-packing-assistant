@@ -17,9 +17,10 @@ export type LedgerContext = { listId: string | null; trip: { start: string; end:
 type RiskAlert = { expenseId: string; labels: string[]; category: CrossBorderItem['category'] };
 
 
-export default function LedgerTab({ initialView, context, country, expenses, items, rates, defaultDestination, receiptRequest, onReceiptRequestHandled, onExpensesChange, onItemsChange, onRatesChange, onOpenJourney }: {
+export default function LedgerTab({ onOpenCheckpoint, initialView, context, country, expenses, items, rates, defaultDestination, receiptRequest, onReceiptRequestHandled, onExpensesChange, onItemsChange, onRatesChange, onOpenJourney }: {
   key?: string;
   initialView?: 'daily' | 'overview';
+  onOpenCheckpoint?: (checkpoint: string) => void;
   context: LedgerContext | null;
   country: string;
   expenses: Expense[];
@@ -133,7 +134,7 @@ export default function LedgerTab({ initialView, context, country, expenses, ite
         <span>{expenses.length} 筆{total.twd !== null && total.unconverted.length ? '・部分未換算' : ''}</span>
       </div>
     </header>
-    <DeclareMeter expenses={expenses} items={items} rates={rates} tripCurrency={tripCurrency} />
+    <DeclareMeter expenses={expenses} items={items} rates={rates} tripCurrency={tripCurrency} onOpenCustoms={onOpenCheckpoint ? () => onOpenCheckpoint('customs') : undefined} />
     <div className="ledger-switch" role="group" aria-label="帳本檢視">
       <button type="button" aria-pressed={view === 'daily'} onClick={() => setView('daily')}>每日帳本</button>
       <button type="button" aria-pressed={view === 'overview'} onClick={() => setView('overview')}>旅程總覽</button>

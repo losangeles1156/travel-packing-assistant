@@ -3,12 +3,13 @@ import { checkCounts, relativeDay, type CheckAction, type CheckItem, type Checkp
 import type { CrossBorderItem } from '../../domain/expenses';
 import { dotDate, StationBadge, StatusMark, statusLabels } from './RouteMarks';
 
-export default function CheckpointView({ checkpoint, prev, next, today, note, children, onBack, onOpen, onAction, onIntent }: {
+export default function CheckpointView({ checkpoint, prev, next, today, note, related, children, onBack, onOpen, onAction, onIntent }: {
   checkpoint: Checkpoint;
   prev?: Checkpoint;
   next?: Checkpoint;
   today: string;
   note?: React.ReactNode;
+  related?: { label: string; run: () => void }[];
   children?: React.ReactNode;
   onBack: () => void;
   onOpen: (id: CheckpointId) => void;
@@ -62,6 +63,7 @@ export default function CheckpointView({ checkpoint, prev, next, today, note, ch
         {button(item)}
       </div>
     </li>)}</ul>
+    {related && related.length > 0 && <div className="rt-related" role="group" aria-label="相關頁面">{related.map(link => <button type="button" key={link.label} onClick={link.run}>{link.label} →</button>)}</div>}
     {note && <p className="rt-note">{note}</p>}
     {children && <div className="rt-details">{children}</div>}
   </section>;

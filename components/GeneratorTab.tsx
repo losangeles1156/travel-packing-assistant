@@ -54,12 +54,12 @@ import type { TravelProtection } from '../domain/travelProtection';
 import { emptyGuardian, initialRules, markChangedRules, markDocumentChanges, markScheduleChanges, type GuardianState } from '../domain/guardian';
 import { isValidTimeZone } from '../domain/timezone';
 
-type Props = { registerFlush: (flush: (() => Promise<void>) | null) => void; onStorageError: (message: string) => void; expenses: Expense[]; crossBorderItems: CrossBorderItem[]; exchangeRates: ExchangeRate[]; onShoppingChange: (expenses: Expense[], items: CrossBorderItem[]) => void; onRatesChange: (rates: ExchangeRate[]) => void; onCountryChange: (country: string) => void; onNavigateToShopping?: (view?: 'daily' | 'overview') => void; receiptRequest?: ReceiptRequest | null; onLedgerContext?: (context: LedgerContext) => void; bookingRequest?: ReceiptRequest | null; onBookingRequestHandled?: () => void; journeyRequest?: { view: 'route' | 'packing'; id: number } | null; onJourneyView?: (view: 'route' | 'packing') => void };
+type Props = { registerFlush: (flush: (() => Promise<void>) | null) => void; onStorageError: (message: string) => void; expenses: Expense[]; crossBorderItems: CrossBorderItem[]; exchangeRates: ExchangeRate[]; onShoppingChange: (expenses: Expense[], items: CrossBorderItem[]) => void; onRatesChange: (rates: ExchangeRate[]) => void; onCountryChange: (country: string) => void; onNavigateToShopping?: (view?: 'daily' | 'overview') => void; receiptRequest?: ReceiptRequest | null; onLedgerContext?: (context: LedgerContext) => void; bookingRequest?: ReceiptRequest | null; onBookingRequestHandled?: () => void; journeyRequest?: { view: 'route' | 'packing'; id: number; checkpoint?: string } | null; onJourneyView?: (view: 'route' | 'packing') => void; onOpenRegulations?: (query: string) => void };
 const checkpointFromHash = (): CheckpointId | null => {
   const match = /^#cp-(prep|airport|arrival|trip|customs|home)$/.exec(typeof window === 'undefined' ? '' : window.location.hash);
   return match ? match[1] as CheckpointId : null;
 };
-const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses, crossBorderItems, exchangeRates, onShoppingChange, onRatesChange, onCountryChange, onNavigateToShopping, receiptRequest, onLedgerContext, bookingRequest, onBookingRequestHandled, journeyRequest, onJourneyView }) => {
+const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses, crossBorderItems, exchangeRates, onShoppingChange, onRatesChange, onCountryChange, onNavigateToShopping, receiptRequest, onLedgerContext, bookingRequest, onBookingRequestHandled, journeyRequest, onJourneyView, onOpenRegulations }) => {
   const [step, setStep] = useState<number>(0); // 0: Input, 1: Customize, 2: Result
   const [journeySection, setJourneySection] = useState<'overview' | 'packing'>('overview');
   // The open checkpoint lives in the URL hash, so a reload keeps it and the phone's back button returns to the route.
@@ -94,7 +94,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
   useEffect(() => {
     if (!journeyRequest) return;
     if (journeyRequest.view === 'packing') { setJourneySection('packing'); }
-    else { setJourneySection('overview'); setCheckpointId(null); setStep(current => current === 2 ? 1 : current); }
+    else { setJourneySection('overview'); setCheckpointId((journeyRequest.checkpoint as CheckpointId | undefined) ?? null); setStep(current => current === 2 ? 1 : current); }
     window.scrollTo({ top: 0 });
   }, [journeyRequest?.id]);
   useEffect(() => { onJourneyView?.(step === 2 || journeySection === 'packing' ? 'packing' : 'route'); }, [journeySection, step]);
@@ -1363,6 +1363,12 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
       onOpenLedger={view => onNavigateToShopping?.(view)} onOpenDisruptions={() => openArea('disruptions')} onNewTrip={() => void resetToNewTrip()}
       onBackup={async () => { await downloadListBackup(flushCurrent); setWrapUp(previous => ({ ...(previous ?? emptyWrapUp()), backedUpAt: new Date().toISOString() })); }} /> : null,
   };
+  const related: Partial<Record<CheckpointId, { label: string; run: () => void }[]>> = {
+    prep: [{ label: '打開行李清單', run: () => openArea('packing') }, { label: '查行李相關法規', run: () => onOpenRegulations?.('') }],
+    airport: [{ label: '查手提與託運規定', run: () => onOpenRegulations?.('') }],
+    trip: [{ label: '打開消費與申報', run: () => onNavigateToShopping?.('daily') }],
+    customs: [{ label: '查肉品檢疫規定', run: () => onOpenRegulations?.('肉類與加工食品') }, { label: '查蔬果檢疫規定', run: () => onOpenRegulations?.('水果、植物與種子') }, { label: '看申報門檻與購物', run: () => onNavigateToShopping?.('daily') }],
+  };
   const notes: Partial<Record<CheckpointId, React.ReactNode>> = {
     customs: <>依臺北關公告整理（2026-11-25 查閱），以官方最新規定為準。</>,
   };
@@ -1372,12 +1378,13 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
       <div className="journey-meta"><p role="status" aria-live="polite" className="save-indicator">{saveStatus === 'saving' ? '正在儲存至本機…' : saveStatus === 'error' ? '本機儲存失敗，請保留此頁。' : '已儲存至本機'}</p><button type="button" onClick={() => void resetToNewTrip()}>切換／新增旅程</button></div>
       <div hidden={journeySection !== 'overview'}>
       {openedCheckpoint
-        ? <CheckpointView checkpoint={openedCheckpoint} prev={checkpoints[checkpointIndex - 1]} next={checkpoints[checkpointIndex + 1]} today={today} note={notes[openedCheckpoint.id]}
+        ? <CheckpointView checkpoint={openedCheckpoint} prev={checkpoints[checkpointIndex - 1]} next={checkpoints[checkpointIndex + 1]} today={today} note={notes[openedCheckpoint.id]} related={related[openedCheckpoint.id]}
             onBack={() => { setCheckpointId(null); window.scrollTo({ top: 0 }); }} onOpen={openCheckpoint} onIntent={setIntent}
             onAction={action => action.kind === 'ledger' ? onNavigateToShopping?.(action.view) : openArea(action.area)}>{details[openedCheckpoint.id]}</CheckpointView>
         : <RouteHome checkpoints={checkpoints} destination={destination} trip={dates} today={today} phase={phase} dayOfTrip={dayOfTrip} onOpen={openCheckpoint} onEmergency={() => openArea('emergency')} />}
       </div>
       <div hidden={journeySection !== 'packing'}>
+      <button type="button" className="rt-crumb" onClick={() => { setJourneySection('overview'); setCheckpointId('prep'); window.scrollTo({ top: 0 }); }}>← T01 出發前準備：證件、上網、行李重量</button>
       {/* Step 1 Header */}
       <div className="bg-white p-6 rounded-2xl shadow-lg shadow-slate-200/50 mb-6 border border-slate-100">
         <div className="flex flex-col md:flex-row md:justify-between md:items-center mb-6 gap-4">
@@ -1707,7 +1714,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
         </div>
 
         {/* Sorting Options */}
-        <div className="flex items-center gap-3 mb-4 overflow-x-auto pb-1 scrollbar-hide">
+        <div className="rt-sort flex items-center gap-3 mb-4 overflow-x-auto pb-1 scrollbar-hide">
           <span className="text-xs font-bold text-slate-400 whitespace-nowrap">排序方式：</span>
           <button
             onClick={() => setSortBy('default')}
