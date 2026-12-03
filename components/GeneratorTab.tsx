@@ -27,12 +27,21 @@ import { useCollabSession } from '../hooks/useCollabSession';
 import { CLOUD_FEATURES_ENABLED } from '../services/featureFlags';
 import { listRepository } from '../infrastructure/listRepository';
 import GuardianPanel from './GuardianPanel';
-import JourneyOverview from './JourneyOverview';
+import RouteHome from './route/RouteHome';
+import CheckpointView from './route/CheckpointView';
+import SituationHelp from './route/SituationHelp';
+import { buildCheckpoints, type CheckpointId, type JourneyArea } from '../domain/checkpoints';
 import LedgerShortcut from './LedgerShortcut';
 import type { LedgerContext } from './LedgerTab';
 import EmergencyCard from './EmergencyCard';
 import type { ReceiptRequest } from '../domain/receiptText';
-import { migrateExpenseItems, needsBorderReview, type CrossBorderItem, type Expense, type ExchangeRate } from '../domain/expenses';
+import { localToday, migrateExpenseItems, needsBorderReview, tripDay, type CrossBorderItem, type Expense, type ExchangeRate } from '../domain/expenses';
+import { emptyWrapUp, tripPhase, type WrapUp } from '../domain/wrapUp';
+import { countryCurrency, reversedRates, suspectedCurrencyFixes } from '../domain/currencyCheck';
+import { loadConfirmedCurrencies } from '../services/currencyReview';
+import { downloadListBackup } from '../services/backupDownload';
+import TripWrapUp from './wrapup/TripWrapUp';
+import ReturnDayCard from './wrapup/ReturnDayCard';
 import PackingItemIcon from './PackingItemIcon';
 import TripDocuments from './TripDocuments';
 import TripDisruptions from './TripDisruptions';
@@ -45,10 +54,50 @@ import type { TravelProtection } from '../domain/travelProtection';
 import { emptyGuardian, initialRules, markChangedRules, markDocumentChanges, markScheduleChanges, type GuardianState } from '../domain/guardian';
 import { isValidTimeZone } from '../domain/timezone';
 
-type Props = { registerFlush: (flush: (() => Promise<void>) | null) => void; onStorageError: (message: string) => void; expenses: Expense[]; crossBorderItems: CrossBorderItem[]; exchangeRates: ExchangeRate[]; onShoppingChange: (expenses: Expense[], items: CrossBorderItem[]) => void; onRatesChange: (rates: ExchangeRate[]) => void; onCountryChange: (country: string) => void; onNavigateToShopping?: () => void; receiptRequest?: ReceiptRequest | null; onLedgerContext?: (context: LedgerContext) => void; bookingRequest?: ReceiptRequest | null; onBookingRequestHandled?: () => void };
-const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses, crossBorderItems, exchangeRates, onShoppingChange, onRatesChange, onCountryChange, onNavigateToShopping, receiptRequest, onLedgerContext, bookingRequest, onBookingRequestHandled }) => {
+type Props = { registerFlush: (flush: (() => Promise<void>) | null) => void; onStorageError: (message: string) => void; expenses: Expense[]; crossBorderItems: CrossBorderItem[]; exchangeRates: ExchangeRate[]; onShoppingChange: (expenses: Expense[], items: CrossBorderItem[]) => void; onRatesChange: (rates: ExchangeRate[]) => void; onCountryChange: (country: string) => void; onNavigateToShopping?: (view?: 'daily' | 'overview') => void; receiptRequest?: ReceiptRequest | null; onLedgerContext?: (context: LedgerContext) => void; bookingRequest?: ReceiptRequest | null; onBookingRequestHandled?: () => void; journeyRequest?: { view: 'route' | 'packing'; id: number } | null; onJourneyView?: (view: 'route' | 'packing') => void };
+const checkpointFromHash = (): CheckpointId | null => {
+  const match = /^#cp-(prep|airport|arrival|trip|customs|home)$/.exec(typeof window === 'undefined' ? '' : window.location.hash);
+  return match ? match[1] as CheckpointId : null;
+};
+const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses, crossBorderItems, exchangeRates, onShoppingChange, onRatesChange, onCountryChange, onNavigateToShopping, receiptRequest, onLedgerContext, bookingRequest, onBookingRequestHandled, journeyRequest, onJourneyView }) => {
   const [step, setStep] = useState<number>(0); // 0: Input, 1: Customize, 2: Result
   const [journeySection, setJourneySection] = useState<'overview' | 'packing'>('overview');
+  // The open checkpoint lives in the URL hash, so a reload keeps it and the phone's back button returns to the route.
+  const [checkpointId, setCheckpointIdState] = useState<CheckpointId | null>(checkpointFromHash);
+  useEffect(() => {
+    const onPop = () => setCheckpointIdState(checkpointFromHash());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  const setCheckpointId = (id: CheckpointId | null) => {
+    setCheckpointIdState(id);
+    const hash = id ? `#cp-${id}` : '';
+    if (window.location.hash === hash) return;
+    // Opening from the route pushes one entry, so the phone's back button closes it; every other change replaces in place.
+    const opened = !!(window.history.state as { cp?: string } | null)?.cp;
+    const url = id ? hash : window.location.pathname + window.location.search;
+    if (id && !opened) window.history.pushState({ cp: id }, '', url); else window.history.replaceState(id ? { cp: id } : null, '', url);
+  };
+  const [pendingScroll, setPendingScroll] = useState<JourneyArea | null>(null);
+  useEffect(() => {
+    if (!pendingScroll) return;
+    if (pendingScroll === 'settings' && tripSettingsRef.current) tripSettingsRef.current.open = true;
+    const area = pendingScroll;
+    // One frame later, so the section wins over the checkpoint heading's own focus.
+    requestAnimationFrame(() => {
+      const target = area === 'settings' ? tripSettingsRef.current : document.getElementById(`journey-${area}`);
+      target?.scrollIntoView({ block: 'start' });
+      (target as HTMLElement | null)?.focus?.({ preventScroll: true });
+    });
+    setPendingScroll(null);
+  }, [pendingScroll, checkpointId]);
+  useEffect(() => {
+    if (!journeyRequest) return;
+    if (journeyRequest.view === 'packing') { setJourneySection('packing'); }
+    else { setJourneySection('overview'); setCheckpointId(null); setStep(current => current === 2 ? 1 : current); }
+    window.scrollTo({ top: 0 });
+  }, [journeyRequest?.id]);
+  useEffect(() => { onJourneyView?.(step === 2 || journeySection === 'packing' ? 'packing' : 'route'); }, [journeySection, step]);
   const [documentImport, setDocumentImport] = useState<ReceiptRequest | null>(null);
   const [disruptionOpenRequest, setDisruptionOpenRequest] = useState(0);
   const [startError, setStartError] = useState<{field:'destination'|'start'|'end'; message:string} | null>(null);
@@ -121,6 +170,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
   const [transportPlans, setTransportPlans] = useState<TransportPlan[]>([]);
   const [travelProtection, setTravelProtection] = useState<TravelProtection|undefined>(undefined);
   const [luggageWeights, setLuggageWeights] = useState<ListSnapshot['luggageWeights']>(undefined);
+  const [wrapUp, setWrapUp] = useState<WrapUp | undefined>(undefined);
 
   // LIFTED STATE: Progress tracking (Tasks & Packing)
   // This ensures state is preserved when user hits "Back" from ResultView
@@ -252,6 +302,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
     onShoppingChange([],[]);
     onRatesChange([]);
     setLuggageWeights(undefined);
+    setWrapUp(undefined);
     setTasks(nextTasks);
     setPackedItemIds(new Set());
     setCustomRuleDefs([]);
@@ -297,6 +348,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
     setActiveListId(null);
     setStep(0);
     setJourneySection('overview');
+    setCheckpointId(null);
     setDestination('');
     setTripCountry('JP');
     setTripDirection('OUTBOUND');
@@ -315,6 +367,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
     onShoppingChange([],[]);
     onRatesChange([]);
     setLuggageWeights(undefined);
+    setWrapUp(undefined);
     setTasks(PRE_FLIGHT_TASKS);
     setPackedItemIds(new Set());
     setActiveCategory('ALL');
@@ -360,6 +413,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
     onRatesChange(snapshot.exchangeRates ?? []);
     onCountryChange(snapshot.trip.country || 'JP');
     setLuggageWeights(snapshot.luggageWeights);
+    setWrapUp(snapshot.wrapUp);
     setTasks(snapshot.tasks);
     setPackedItemIds(new Set(snapshot.packedItemIds));
     setCustomRuleDefs(snapshot.customRules);
@@ -402,6 +456,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
       exchangeRates,
       ...(travelProtection ? {travelProtection} : {}),
       ...(luggageWeights ? {luggageWeights} : {}),
+      ...(wrapUp ? {wrapUp} : {}),
     };
   };
 
@@ -454,6 +509,8 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
     if (!bookingRequest || !activeListId || step === 0) return;
     setStep(1);
     setJourneySection('overview');
+    setCheckpointId('airport');
+    setPendingScroll('documents');
     setDocumentImport(bookingRequest);
     onBookingRequestHandled?.();
   }, [bookingRequest, activeListId, step]);
@@ -527,7 +584,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
       void flushRef.current().then(async () => setListIndex(toIndex(await listRepository.getAll()))).catch(() => undefined);
     }, 500);
     return () => { if (saveTimerRef.current !== null) { window.clearTimeout(saveTimerRef.current); saveTimerRef.current = null; } };
-  }, [activeListId, activeCategory, customRuleDefs, dates.end, dates.start, destination, tripCountry, tripDirection, duration, items, packedItemIds, sortBy, step, tasks, guardian, documents, disruptions, transportPlans, travelProtection, expenses, crossBorderItems, exchangeRates, luggageWeights, departureTimezone, returnTimezone]);
+  }, [activeListId, activeCategory, customRuleDefs, dates.end, dates.start, destination, tripCountry, tripDirection, duration, items, packedItemIds, sortBy, step, tasks, guardian, documents, disruptions, transportPlans, travelProtection, expenses, crossBorderItems, exchangeRates, luggageWeights, wrapUp, departureTimezone, returnTimezone]);
 
   const currentSnapshotForCollab = useMemo(() => {
     if (!activeListId) return null;
@@ -1021,7 +1078,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
                   <div className="flex-1 min-w-0">
                     <div className="font-bold text-slate-800 truncate">{entry.destination}</div>
                     <div className="text-xs text-slate-500 mt-0.5">
-                      {entry.startDate} → {entry.endDate} • {entry.duration} 天
+                      {entry.startDate} → {entry.endDate} • {entry.duration} 天{entry.endDate && entry.endDate < localToday() ? ' • 已結束' : ''}
                     </div>
                   </div>
                   <div className="text-slate-300">
@@ -1240,29 +1297,35 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
   const flights = documents.filter(doc => doc.kind === 'flight');
   const stays = documents.filter(doc => doc.kind === 'lodging');
   const onlyFlight = flights.length === 1 ? flights[0] : undefined;
+  const today = localToday();
+  const phase = tripPhase(today, dates);
+  const dayOfTrip = tripDay(today, dates);
+  const currencyIssues = suspectedCurrencyFixes(expenses, dates, countryCurrency[tripCountry], loadConfirmedCurrencies(activeListId)).length + reversedRates(expenses, exchangeRates).length;
+  const checkpoints = buildCheckpoints({ today, trip: dates, documents, disruptions, transportPlans, protection: travelProtection, weights: luggageWeights, idChecked: guardian.tasks.G1?.status === 'done', expenses, items: crossBorderItems, rates: exchangeRates, wrapUp: wrapUp ?? emptyWrapUp(), currencyIssues });
+  const areaCheckpoint: Record<JourneyArea, CheckpointId | null> = { documents: 'airport', transport: 'airport', disruptions: 'airport', protection: 'prep', checks: 'prep', settings: 'prep', emergency: 'arrival', packing: null };
+  const openArea = (area: JourneyArea) => {
+    if (area === 'packing') { setJourneySection('packing'); window.scrollTo({ top: 0 }); return; }
+    if (area === 'disruptions') setDisruptionOpenRequest(value => value + 1);
+    setCheckpointId(areaCheckpoint[area]);
+    setPendingScroll(area);
+  };
+  const openCheckpoint = (id: CheckpointId) => { setCheckpointId(id); setPendingScroll(null); };
+  const setIntent = (itemId: string, intent: CrossBorderItem['intent']) => onShoppingChange(expenses, crossBorderItems.map(item => item.id === itemId ? { ...item, intent } : item));
+  const checkpointIndex = checkpoints.findIndex(cp => cp.id === checkpointId);
+  const openedCheckpoint = checkpointIndex >= 0 ? checkpoints[checkpointIndex] : null;
+  const details: Record<CheckpointId, React.ReactNode> = {
+    prep: <>
+      <div id="journey-protection" tabIndex={-1}><TravelProtectionPanel key={`protection-${activeListId ?? 'new'}`} value={travelProtection} disruptions={disruptions} onChange={next=>{setTravelProtection(next);setGuardian(prev=>prev.tasks.G2 ? {...prev,tasks:{...prev.tasks,G2:{...prev.tasks.G2,needsReview:true}}} : prev);}} /></div>
+      <div id="journey-checks" tabIndex={-1}><GuardianPanel suggestions={{
+        destination,
+        device: travelProtection?.device || '',
+        compatibility: travelProtection ? ({supported:'支援',unsupported:'不支援',unknown:'待確認'})[travelProtection.compatibility] : '',
+        networkNeed: travelProtection?.need || '',
+        flightTime: [onlyFlight?.startDate,onlyFlight?.startTime].filter(Boolean).join(' '),
+        flightTimezone: onlyFlight?.startZone || '',
+        lodgingContact: stays.length === 1 ? stays[0].contact : ''
 
-  return (
-    <div className="journey-workspace max-w-4xl mx-auto pb-36 md:pb-24">
-      <div className="journey-ticket">
-        <div className="journey-ticket-top"><span>我的旅程</span><span><i className="fa-solid fa-plane" aria-hidden="true"></i> {duration} 天</span></div>
-        <h2>{destination || '我的旅程'}</h2>
-        <p>{dates.start || '日期待定'} <span aria-hidden="true">→</span> {dates.end || '日期待定'}</p>
-        <div className="journey-ticket-bottom"><span>出發前的準備，都在這裡。</span><i className="fa-regular fa-sun" aria-hidden="true"></i></div>
-      </div>
-      <div className="journey-nav" aria-label="旅程準備內容">
-        <button type="button" aria-pressed={journeySection === 'overview'} onClick={() => setJourneySection('overview')}><i className="fa-regular fa-compass" aria-hidden="true"></i> 旅程守護</button>
-        <button type="button" aria-pressed={journeySection === 'packing'} onClick={() => setJourneySection('packing')}><i className="fa-solid fa-suitcase-rolling" aria-hidden="true"></i> 行李清單 <span>{selectedItems.length}</span></button>
-      </div>
-      <div className="journey-meta"><p role="status" aria-live="polite" className="save-indicator">{saveStatus === 'saving' ? '正在儲存至本機…' : saveStatus === 'error' ? '本機儲存失敗，請保留此頁。' : '已儲存至本機'}</p><button type="button" onClick={() => void resetToNewTrip()}>切換／新增旅程</button></div>
-      <div hidden={journeySection !== 'overview'}>
-      <JourneyOverview borderReviewCount={crossBorderItems.filter(needsBorderReview).length} weights={luggageWeights} documents={documents} protection={travelProtection} onNavigate={area => {
-        if (area === 'shopping' || area === 'expenses') { onNavigateToShopping?.(); return; }
-        if (area === 'packing') { setJourneySection('packing'); handleFinish(); window.scrollTo({top:0}); return; }
-        if (area === 'disruptions') setDisruptionOpenRequest(value => value + 1);
-        const target = document.getElementById(`journey-${area}`);
-        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        target?.focus({ preventScroll: true });
-      }} />
+      }} key={`guardian-${activeListId ?? 'new'}`} state={guardian} onChange={setGuardian} onConfigureTimezone={() => openArea('settings')} trip={{id:activeListId ?? '',start:dates.start,end:dates.end,departureTimezone,returnTimezone}} /></div>
       <details ref={tripSettingsRef} className="trip-settings mb-6"><summary className="cursor-pointer font-bold">變更旅程日期與時區</summary>
         <p className="text-sm mt-2">按「更新日期與時區」後才會儲存，相關檢查會標記待複核；行李數量不自動調整，已匯出的日曆也不會自動更新。</p>
         <div className="flex flex-wrap gap-3 mt-2"><label>出發日期<input className="block border rounded p-2" type="date" value={dateDraft.start} onChange={e=>setDateDraft({...dateDraft,start:e.target.value})} /></label><label>回程日期<input className="block border rounded p-2" type="date" value={dateDraft.end} onChange={e=>setDateDraft({...dateDraft,end:e.target.value})} /></label></div>
@@ -1282,23 +1345,37 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
           setDateNotice('已更新日期與時區；如曾匯出日曆，請自行更新外部日曆。');
         }}>更新日期與時區</button>{dateNotice && <p role="status" className="text-sm mt-2">{dateNotice}</p>}
       </details>
-      <div id="journey-emergency" tabIndex={-1}><EmergencyCard country={tripCountry} destination={destination} documents={documents} protection={travelProtection} onEdit={area => { const target = document.getElementById(`journey-${area}`); target?.scrollIntoView({behavior:'smooth',block:'start'}); target?.focus({preventScroll:true}); }} /></div>
+    </>,
+    airport: <>
       <div id="journey-documents" tabIndex={-1}><TripDocuments key={`documents-${activeListId ?? 'new'}`} importRequest={documentImport} documents={documents} onChange={(next,kind)=>{setDocuments(next);setGuardian(prev=>markDocumentChanges(prev,kind));}} /></div>
-      <div id="journey-disruptions" tabIndex={-1}><TripDisruptions key={`disruptions-${activeListId ?? 'new'}`} documents={documents} disruptions={disruptions} transportPlans={transportPlans} protection={travelProtection} expenses={expenses} onNavigate={area => { if (area === 'expenses') { onNavigateToShopping?.(); return; } const target = document.getElementById(`journey-${area}`); target?.scrollIntoView({behavior:'smooth',block:'start'}); target?.focus({preventScroll:true}); }} openRequest={disruptionOpenRequest} onChange={next=>{setDisruptions(next);setGuardian(prev=>markDocumentChanges(prev,'flight'));}} /></div>
       <div id="journey-transport" tabIndex={-1}><TransportPlans key={`transport-${activeListId ?? 'new'}`} documents={documents} plans={transportPlans} onChange={next=>{setTransportPlans(next);setGuardian(prev=>markDocumentChanges(prev,'flight'));}} /></div>
-      <div id="journey-protection" tabIndex={-1}><TravelProtectionPanel key={`protection-${activeListId ?? 'new'}`} value={travelProtection} disruptions={disruptions} onChange={next=>{setTravelProtection(next);setGuardian(prev=>prev.tasks.G2 ? {...prev,tasks:{...prev.tasks,G2:{...prev.tasks.G2,needsReview:true}}} : prev);}} /></div>
+      <div id="journey-disruptions" tabIndex={-1}><TripDisruptions key={`disruptions-${activeListId ?? 'new'}`} documents={documents} disruptions={disruptions} transportPlans={transportPlans} protection={travelProtection} expenses={expenses} onNavigate={area => { if (area === 'expenses') { onNavigateToShopping?.(); return; } openArea(area as JourneyArea); }} openRequest={disruptionOpenRequest} onChange={next=>{setDisruptions(next);setGuardian(prev=>markDocumentChanges(prev,'flight'));}} /></div>
+    </>,
+    arrival: <>
+      <div id="journey-emergency" tabIndex={-1}><EmergencyCard country={tripCountry} destination={destination} documents={documents} protection={travelProtection} onEdit={area => openArea(area as JourneyArea)} /></div>
+    </>,
+    trip: <>
       <LedgerShortcut expenses={expenses} rates={exchangeRates} onOpen={() => onNavigateToShopping?.()} />
-      <div id="journey-checks" tabIndex={-1}><GuardianPanel suggestions={{
-        destination,
-        device: travelProtection?.device || '',
-        compatibility: travelProtection ? ({supported:'支援',unsupported:'不支援',unknown:'待確認'})[travelProtection.compatibility] : '',
-        networkNeed: travelProtection?.need || '',
-        flightTime: [onlyFlight?.startDate,onlyFlight?.startTime].filter(Boolean).join(' '),
-        flightTimezone: onlyFlight?.startZone || '',
-        lodgingContact: stays.length === 1 ? stays[0].contact : ''
+      <SituationHelp onNavigate={openArea} />
+    </>,
+    customs: phase === 'return_day' ? <ReturnDayCard trip={dates} today={today} documents={documents} expenses={expenses} onOpenLedger={view => onNavigateToShopping?.(view)} onOpenDocuments={() => openArea('documents')} /> : null,
+    home: phase === 'after' ? <TripWrapUp currencyIssues={currencyIssues} trip={dates} expenses={expenses} items={crossBorderItems} rates={exchangeRates} disruptions={disruptions} wrapUp={wrapUp ?? emptyWrapUp()} onChange={setWrapUp}
+      onOpenLedger={view => onNavigateToShopping?.(view)} onOpenDisruptions={() => openArea('disruptions')} onNewTrip={() => void resetToNewTrip()}
+      onBackup={async () => { await downloadListBackup(flushCurrent); setWrapUp(previous => ({ ...(previous ?? emptyWrapUp()), backedUpAt: new Date().toISOString() })); }} /> : null,
+  };
+  const notes: Partial<Record<CheckpointId, React.ReactNode>> = {
+    customs: <>依臺北關公告整理（2026-11-25 查閱），以官方最新規定為準。</>,
+  };
 
-      }} key={`guardian-${activeListId ?? 'new'}`} state={guardian} onChange={setGuardian} onConfigureTimezone={() => { if (tripSettingsRef.current) { tripSettingsRef.current.open = true; tripSettingsRef.current.scrollIntoView({behavior:'smooth',block:'start'}); tripSettingsRef.current.querySelector('select')?.focus({preventScroll:true}); } }} trip={{id:activeListId ?? '',start:dates.start,end:dates.end,departureTimezone,returnTimezone}} /></div>
-      <button type="button" className="to-packing" onClick={() => { setJourneySection('packing'); window.scrollTo({top:0,behavior:'smooth'}); }}>接著準備行李 <i className="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+  return (
+    <div className="journey-workspace max-w-4xl mx-auto pb-36 md:pb-24">
+      <div className="journey-meta"><p role="status" aria-live="polite" className="save-indicator">{saveStatus === 'saving' ? '正在儲存至本機…' : saveStatus === 'error' ? '本機儲存失敗，請保留此頁。' : '已儲存至本機'}</p><button type="button" onClick={() => void resetToNewTrip()}>切換／新增旅程</button></div>
+      <div hidden={journeySection !== 'overview'}>
+      {openedCheckpoint
+        ? <CheckpointView checkpoint={openedCheckpoint} prev={checkpoints[checkpointIndex - 1]} next={checkpoints[checkpointIndex + 1]} today={today} note={notes[openedCheckpoint.id]}
+            onBack={() => { setCheckpointId(null); window.scrollTo({ top: 0 }); }} onOpen={openCheckpoint} onIntent={setIntent}
+            onAction={action => action.kind === 'ledger' ? onNavigateToShopping?.(action.view) : openArea(action.area)}>{details[openedCheckpoint.id]}</CheckpointView>
+        : <RouteHome checkpoints={checkpoints} destination={destination} trip={dates} today={today} phase={phase} dayOfTrip={dayOfTrip} onOpen={openCheckpoint} onEmergency={() => openArea('emergency')} />}
       </div>
       <div hidden={journeySection !== 'packing'}>
       {/* Step 1 Header */}

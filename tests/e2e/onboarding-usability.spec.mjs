@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openCheckpoint } from './route.mjs';
 
 test('empty destination has a clear error and selected timezones persist', async ({page}) => {
   await page.goto('/');
@@ -9,7 +10,7 @@ test('empty destination has a clear error and selected timezones persist', async
   await expect(destination).toHaveAttribute('aria-invalid','true');
   await expect(page.getByRole('alert')).toHaveText('請先輸入目的地。');
   await destination.fill('京都');
-  await page.getByRole('button',{name:/建立旅程/}).click();
+  await page.getByRole('button',{name:/建立旅程/}).click();await openCheckpoint(page,'出發前準備');
   await page.getByRole('button',{name:'設定時區'}).click();
   const settings=page.locator('details').filter({has:page.locator('summary').getByText('變更旅程日期與時區')});
   await expect(settings).toHaveAttribute('open','');

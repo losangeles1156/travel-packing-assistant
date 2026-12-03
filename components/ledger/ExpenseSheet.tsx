@@ -12,8 +12,9 @@ type Draft = Omit<Expense, 'id'>;
 
 const disruptionLabel = (event: TripDisruption) => `${event.original.title} · ${event.type === 'cancelled' ? '取消' : event.type === 'rescheduled' ? '改期' : '延誤'} · ${event.newDate || '日期未確認'}`;
 
-export default function ExpenseSheet({ request, items, disruptions, rates, trip, onSave, onDelete, onClose }: {
+export default function ExpenseSheet({ tripCurrency, request, items, disruptions, rates, trip, onSave, onDelete, onClose }: {
   key?: number;
+  tripCurrency?: string;
   request: SheetRequest;
   items: CrossBorderItem[];
   disruptions: TripDisruption[];
@@ -91,6 +92,7 @@ export default function ExpenseSheet({ request, items, disruptions, rates, trip,
           <input id="sheet-amount" className="sheet-amount-input" inputMode="decimal" placeholder="0" value={draft.amount} onChange={event => set('amount', event.target.value)} />
         </div>
         {conversion && <p>{conversion}</p>}
+        {currency === 'TWD' && tripCurrency && tripCurrency !== 'TWD' && <p className="sheet-currency-hint">這趟在國外，確定是新臺幣嗎？<button type="button" onClick={() => set('currency', tripCurrency)}>改成 {tripCurrency}</button></p>}
       </div>
 
       <label className="sheet-field">名稱<input value={draft.title} maxLength={200} placeholder="例如：藥妝店、高速巴士" onChange={event => set('title', event.target.value)} /></label>

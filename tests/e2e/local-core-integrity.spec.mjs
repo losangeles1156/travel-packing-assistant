@@ -8,6 +8,8 @@ const moduleUrl = path => {
   return `data:text/javascript;base64,${Buffer.from(js).toString('base64')}`;
 };
 const source = fs.readFileSync(new URL('../../infrastructure/listRepository.ts', import.meta.url), 'utf8');
+const wrapUpJs = ts.transpileModule(fs.readFileSync(new URL('../../domain/wrapUp.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText.replace('./expenses', moduleUrl('../../domain/expenses.ts'));
+const wrapUpUrl = `data:text/javascript;base64,${Buffer.from(wrapUpJs).toString('base64')}`;
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
   .replace('../domain/guardian', moduleUrl('../../domain/guardian.ts'))
   .replace('../domain/timezone', moduleUrl('../../domain/timezone.ts'))
@@ -15,7 +17,8 @@ const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind
   .replace('../domain/tripDisruptions', moduleUrl('../../domain/tripDisruptions.ts'))
   .replace('../domain/transportPlan', moduleUrl('../../domain/transportPlan.ts'))
   .replace('../domain/travelProtection', moduleUrl('../../domain/travelProtection.ts'))
-  .replace('../domain/expenses', moduleUrl('../../domain/expenses.ts'));
+  .replace('../domain/expenses', moduleUrl('../../domain/expenses.ts'))
+  .replace('../domain/wrapUp', wrapUpUrl);
 const repositoryUrl = `data:text/javascript;base64,${Buffer.from(js).toString('base64')}`;
 
 test('import rejects corrupted data and rolls back a simulated storage failure', async ({ page }) => {
@@ -71,7 +74,7 @@ test('legacy migration preserves newer records and a newer database refuses down
       const marker = await invalid.isMigrated();
       const future = `${base}-future`;
       await new Promise((resolve, reject) => {
-        const request = indexedDB.open(future, 19);
+        const request = indexedDB.open(future, 20);
         request.onsuccess = () => { request.result.close(); resolve(); };
         request.onerror = () => reject(request.error);
       });

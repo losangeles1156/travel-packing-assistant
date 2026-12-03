@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test';
+import { openCheckpoint } from './route.mjs';
 
 test('emergency card gathers stay, insurance and the matching consular office', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('目的地').fill('京都');
-  await page.getByRole('button', { name: '建立旅程' }).click();
+  await page.getByRole('button', { name: '建立旅程' }).click(); await openCheckpoint(page, '機場與航班');
   const docs = page.getByRole('region', { name: '航班與住宿' });
   await docs.getByRole('button', { name: '＋ 新增住宿' }).click();
   await docs.getByLabel('住宿名稱').fill('京都測試旅館');
@@ -17,7 +18,8 @@ test('emergency card gathers stay, insurance and the matching consular office', 
   await docs.getByRole('button', { name: '確認加入旅程' }).click();
   await expect(docs.getByText('訂房編號：KYO-55821')).toBeVisible();
 
-  await page.getByRole('button', { name: /緊急資訊卡/ }).click();
+  await page.getByRole('button', { name: '路線', exact: true }).click();
+  await page.getByRole('button', { name: '緊急', exact: true }).click();
   const card = page.getByRole('region', { name: '緊急資訊卡' });
   await expect(page.locator('#journey-emergency')).toBeFocused();
   await expect(card.getByText('京都府京都市下京区測試町1-2')).toBeVisible();
@@ -38,6 +40,7 @@ test('emergency card gathers stay, insurance and the matching consular office', 
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
 
+  await openCheckpoint(page, '旅途中');
   await page.getByRole('button', { name: '證件遺失' }).click();
   await expect(page.getByText('取得報案證明', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: '查看駐外館處電話' }).click();
@@ -50,7 +53,7 @@ test('emergency card reopens offline', async ({ page, context }) => {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await page.getByLabel('目的地').fill('札幌');
-  await page.getByRole('button', { name: '建立旅程' }).click();
+  await page.getByRole('button', { name: '建立旅程' }).click(); await openCheckpoint(page, '機場與航班');
   const docs = page.getByRole('region', { name: '航班與住宿' });
   await docs.getByRole('button', { name: '＋ 新增住宿' }).click();
   await docs.getByLabel('住宿名稱').fill('離線旅館');
@@ -59,6 +62,7 @@ test('emergency card reopens offline', async ({ page, context }) => {
   await page.getByText('已儲存至本機', { exact: true }).waitFor();
   await context.setOffline(true);
   await page.reload();
+  await openCheckpoint(page, '抵達入境');
   const card = page.getByRole('region', { name: '緊急資訊卡' });
   await expect(card.getByText('北海道札幌市測試1-1')).toBeVisible();
   await expect(card.getByRole('link', { name: /撥打台北駐日經濟文化代表處札幌分處緊急電話/ })).toBeVisible();

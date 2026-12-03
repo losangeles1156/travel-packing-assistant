@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test';
+import { openCheckpoint } from './route.mjs';
 
 test('draft edits reopen the check and explicit review history survives reopening', async ({ page }) => {
   await page.goto('/');
   await page.getByPlaceholder('例如：東京, 日本').fill('流程測試');
-  await page.getByRole('button', { name: /建立旅程/ }).click();
+  await page.getByRole('button', { name: /建立旅程/ }).click();await openCheckpoint(page,'出發前準備');
   const card = page.locator('section[aria-label="旅程檢查"] > div.space-y-2 > details').first();
   await card.locator(':scope > summary').click();
   await card.getByLabel('國籍', { exact: true }).fill('臺灣');
@@ -28,7 +29,7 @@ test('draft edits reopen the check and explicit review history survives reopenin
 test('a done communication task with unknown compatibility remains visible for attention', async ({ page }) => {
   await page.goto('/');
   await page.getByPlaceholder('例如：東京, 日本').fill('通訊測試');
-  await page.getByRole('button', { name: /建立旅程/ }).click();
+  await page.getByRole('button', { name: /建立旅程/ }).click();await openCheckpoint(page,'出發前準備');
   const card = page.locator('section[aria-label="旅程檢查"] > div.space-y-2 > details').nth(1);
   await card.locator(':scope > summary').click();
   await card.getByLabel('裝置型號').fill('測試裝置');

@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
+import { openCheckpoint } from './route.mjs';
 
-const ledgerTab = page => page.getByRole('button',{name:'旅遊記帳',exact:true});
-const journeyTab = page => page.getByRole('button',{name:'我的旅程',exact:true});
+const ledgerTab = page => page.getByRole('button',{name:'消費與申報',exact:true});
+const journeyTab = page => page.getByRole('button',{name:'路線',exact:true});
 const showOverview = page => page.getByRole('group',{name:'帳本檢視'}).getByRole('button',{name:'旅程總覽'}).click();
 const showDaily = page => page.getByRole('group',{name:'帳本檢視'}).getByRole('button',{name:'每日帳本'}).click();
 
@@ -10,7 +11,7 @@ test('several cross-border items link to one payment and survive plan changes an
   await page.getByLabel('目的地').fill('大阪');
   await page.getByRole('button',{name:'建立旅程'}).click();
   const checklist = page.getByRole('region',{name:'跨境物品清單'});
-  const pending = page.getByRole('region',{name:'出發前待確認'});
+  const customsStation = page.getByRole('button',{name:/^T05 回程入境台灣/});
   const daily = page.getByRole('region',{name:'每日帳本'});
 
   await ledgerTab(page).click();
@@ -26,7 +27,7 @@ test('several cross-border items link to one payment and survive plan changes an
   await expect(checklist).toContainText('2 件待確認');
 
   await journeyTab(page).click();
-  await expect(pending).toContainText('2 件待確認');
+  await expect(customsStation).toHaveAttribute('aria-label',/需留意 2 項/);
   await ledgerTab(page).click();
   await showDaily(page);
   await page.getByRole('button',{name:'記一筆'}).click();
@@ -51,7 +52,7 @@ test('several cross-border items link to one payment and survive plan changes an
   await journeyTab(page).click();
   await page.getByText('已儲存至本機',{exact:true}).waitFor();
   await page.reload();
-  await expect(pending).toContainText('1 件待確認');
+  await expect(customsStation).toHaveAttribute('aria-label',/需留意 1 項/);
   await ledgerTab(page).click();
   await row.click();
   for (const title of ['牛肉風味泡麵','果汁','日本酒']) await expect(page.getByRole('dialog').getByRole('checkbox',{name:title})).toBeChecked();

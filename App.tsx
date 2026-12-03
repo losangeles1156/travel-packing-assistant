@@ -33,6 +33,9 @@ function App() {
   const [receiptRequest, setReceiptRequest] = useState<ReceiptRequest | null>(null);
   const [bookingRequest, setBookingRequest] = useState<ReceiptRequest | null>(null);
   const [ledgerContext, setLedgerContext] = useState<LedgerContext | null>(null);
+  const [ledgerView, setLedgerView] = useState<'daily' | 'overview'>('daily');
+  const [journeyRequest, setJourneyRequest] = useState<{ view: 'route' | 'packing'; id: number } | null>(null);
+  const [journeyView, setJourneyView] = useState<'route' | 'packing'>('route');
   const flushRef = useRef<(() => Promise<void>) | null>(null);
   const registerFlush = useCallback((flush: (() => Promise<void>) | null) => { flushRef.current = flush; }, []);
   const flush = async () => { if (flushRef.current) await flushRef.current(); };
@@ -106,8 +109,7 @@ function App() {
       <header className="app-header sticky top-0 z-30 no-print">
         <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
           <div className="app-brand flex items-center gap-3">
-            <div className="app-brand-mark"><i className="fa-solid fa-plane-departure" aria-hidden="true"></i></div>
-            <div><h1>旅程準備助手</h1><p className="app-build">跨境物品版 1202.1</p></div>
+            <div><h1>旅程守護</h1><p className="app-build">GUARDIAN・1203.1</p></div>
           </div>
           <button type="button" className="app-tools-toggle" aria-expanded={toolsOpen} aria-controls="travel-tools" onClick={() => setToolsOpen(v => !v)}><i className="fa-solid fa-sliders" aria-hidden="true"></i><span>工具</span></button>
         </div>
@@ -128,61 +130,26 @@ function App() {
       {/* Main Content */}
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 py-6">
         <div className="animate-fade-in-up">
-            <div hidden={activeTab !== Tab.GENERATOR}><GeneratorTab key={storageRevision} registerFlush={registerFlush} onStorageError={setStorageError} expenses={expenses} crossBorderItems={crossBorderItems} exchangeRates={exchangeRates} onShoppingChange={handleShoppingChange} onRatesChange={setExchangeRates} onCountryChange={setTripCountry} onNavigateToShopping={() => handleTabChange(Tab.SHOPPING)} receiptRequest={receiptRequest} onLedgerContext={setLedgerContext} bookingRequest={bookingRequest} onBookingRequestHandled={() => setBookingRequest(null)} /></div>
-            {activeTab === Tab.SHOPPING && <LedgerTab key={ledgerContext?.listId ?? 'no-trip'} context={ledgerContext} country={tripCountry} expenses={expenses} items={crossBorderItems} rates={exchangeRates} defaultDestination={tripCountry === 'JP' ? 'TW' : 'unknown'} receiptRequest={receiptRequest} onReceiptRequestHandled={() => setReceiptRequest(null)} onExpensesChange={handleShoppingChange} onItemsChange={setCrossBorderItems} onRatesChange={setExchangeRates} onOpenJourney={() => void handleTabChange(Tab.GENERATOR)} />}
+            <div hidden={activeTab !== Tab.GENERATOR}><GeneratorTab key={storageRevision} registerFlush={registerFlush} onStorageError={setStorageError} expenses={expenses} crossBorderItems={crossBorderItems} exchangeRates={exchangeRates} onShoppingChange={handleShoppingChange} onRatesChange={setExchangeRates} onCountryChange={setTripCountry} onNavigateToShopping={view => { setLedgerView(view ?? 'daily'); void handleTabChange(Tab.SHOPPING); }} receiptRequest={receiptRequest} onLedgerContext={setLedgerContext} bookingRequest={bookingRequest} onBookingRequestHandled={() => setBookingRequest(null)} journeyRequest={journeyRequest} onJourneyView={setJourneyView} /></div>
+            {activeTab === Tab.SHOPPING && <LedgerTab key={ledgerContext?.listId ?? 'no-trip'} initialView={ledgerView} context={ledgerContext} country={tripCountry} expenses={expenses} items={crossBorderItems} rates={exchangeRates} defaultDestination={tripCountry === 'JP' ? 'TW' : 'unknown'} receiptRequest={receiptRequest} onReceiptRequestHandled={() => setReceiptRequest(null)} onExpensesChange={handleShoppingChange} onItemsChange={setCrossBorderItems} onRatesChange={setExchangeRates} onOpenJourney={() => void handleTabChange(Tab.GENERATOR)} />}
             {activeTab === Tab.REGULATIONS && <div className="secondary-screen"><RegulationsTab /></div>}
             {activeTab === Tab.ADMIN && adminEnabled && <AdminDashboardTab />}
         </div>
       </main>
 
       {/* Bottom Navigation Bar */}
-      <nav aria-label="主要導覽" className="app-nav fixed bottom-0 left-0 right-0 z-40 no-print pb-safe">
-        <div className="max-w-md mx-auto flex justify-around items-center h-16">
-          <button 
-            onClick={() => handleTabChange(Tab.GENERATOR)}
-              aria-current={activeTab === Tab.GENERATOR ? 'page' : undefined}
-            className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-colors ${activeTab === Tab.GENERATOR ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'}`}
-          >
-            <div className={`text-xl mb-0.5 ${activeTab === Tab.GENERATOR ? 'transform -translate-y-1 transition-transform' : ''}`}>
-                <i className="fa-solid fa-list-check" aria-hidden="true"></i>
-            </div>
-            <span className="text-[10px] font-bold">我的旅程</span>
-          </button>
-          
-          <button 
-            onClick={() => handleTabChange(Tab.REGULATIONS)}
-              aria-current={activeTab === Tab.REGULATIONS ? 'page' : undefined}
-            className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-colors ${activeTab === Tab.REGULATIONS ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'}`}
-          >
-            <div className={`text-xl mb-0.5 ${activeTab === Tab.REGULATIONS ? 'transform -translate-y-1 transition-transform' : ''}`}>
-                <i className="fa-solid fa-scale-balanced" aria-hidden="true"></i>
-            </div>
-            <span className="text-[10px] font-bold">法規查詢</span>
-          </button>
-          
-          <button
-            onClick={() => handleTabChange(Tab.SHOPPING)}
-              aria-current={activeTab === Tab.SHOPPING ? 'page' : undefined}
-            className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-colors ${activeTab === Tab.SHOPPING ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'}`}
-          >
-             <div className={`text-xl mb-0.5 ${activeTab === Tab.SHOPPING ? 'transform -translate-y-1 transition-transform' : ''}`}>
-                <i className="fa-solid fa-bag-shopping" aria-hidden="true"></i>
-            </div>
-            <span className="text-[10px] font-bold">旅遊記帳</span>
-          </button>
-
-          {adminEnabled && (
-            <button 
-              onClick={() => handleTabChange(Tab.ADMIN)}
-              aria-current={activeTab === Tab.ADMIN ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-colors ${activeTab === Tab.ADMIN ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'}`}
-            >
-              <div className={`text-xl mb-0.5 ${activeTab === Tab.ADMIN ? 'transform -translate-y-1 transition-transform' : ''}`}>
-                  <i className="fa-solid fa-chart-line" aria-hidden="true"></i>
-              </div>
-              <span className="text-[10px] font-bold">管理</span>
-            </button>
-          )}
+      <nav aria-label="主要導覽" className="app-nav rt-nav fixed bottom-0 left-0 right-0 z-40 no-print pb-safe">
+        <div className="rt-nav-inner">
+          {([
+            { label: '路線', icon: 'M6 4v16 M18 4v16 M6 8h12 M6 16h12', current: activeTab === Tab.GENERATOR && journeyView === 'route', go: () => { setJourneyRequest(previous => ({ view: 'route', id: (previous?.id ?? 0) + 1 })); void handleTabChange(Tab.GENERATOR); } },
+            { label: '行李', icon: 'M5 8h14v12H5z M9 8V5h6v3 M5 13h14', current: activeTab === Tab.GENERATOR && journeyView === 'packing', go: () => { setJourneyRequest(previous => ({ view: 'packing', id: (previous?.id ?? 0) + 1 })); void handleTabChange(Tab.GENERATOR); } },
+            { label: '消費與申報', icon: 'M4 6h16v12H4z M4 10h16 M8 15h4', current: activeTab === Tab.SHOPPING, go: () => { setLedgerView('daily'); void handleTabChange(Tab.SHOPPING); } },
+            { label: '法規', icon: 'M12 4v16 M7 20h10 M5 7h14 M5 7l-3 7a3 3 0 0 0 6 0z M19 7l-3 7a3 3 0 0 0 6 0z', current: activeTab === Tab.REGULATIONS, go: () => void handleTabChange(Tab.REGULATIONS) },
+            ...(adminEnabled ? [{ label: '管理', icon: 'M4 20V10 M10 20V4 M16 20v-7 M22 20H2', current: activeTab === Tab.ADMIN, go: () => void handleTabChange(Tab.ADMIN) }] : []),
+          ]).map(item => <button type="button" key={item.label} aria-current={item.current ? 'page' : undefined} onClick={item.go}>
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d={item.icon} /></svg>
+            <span>{item.label}</span>
+          </button>)}
         </div>
       </nav>
       <style>{`

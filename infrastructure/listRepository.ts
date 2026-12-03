@@ -5,15 +5,16 @@ import { isTripDisruption } from '../domain/tripDisruptions';
 import { isTransportPlan } from '../domain/transportPlan';
 import { isExpense, isExchangeRate, isCrossBorderItem, CROSS_BORDER_ITEM_LIMIT, migrateExpenseItems } from '../domain/expenses';
 import { isTravelProtection } from '../domain/travelProtection';
+import { isWrapUp } from '../domain/wrapUp';
 import type { ListSnapshot } from '../services/listStorageService';
 
 const DB_NAME = 'journey-guardian';
-const VERSION = 18;
+const VERSION = 19;
 const META_STORE = 'meta';
 const MIGRATED_KEY = 'legacy-migration-v1';
 const STORE = 'lists';
 
-export type ListBackup = { format: 'journey-guardian-lists'; version: 13; exportedAt: string; count: number; lists: ListSnapshot[] };
+export type ListBackup = { format: 'journey-guardian-lists'; version: 14; exportedAt: string; count: number; lists: ListSnapshot[] };
 
 /** In-memory comparison token only; never logged or persisted. */
 function snapshotToken(lists: ListSnapshot[]): string {
@@ -50,6 +51,7 @@ export function validateList(value: unknown): value is ListSnapshot {
     (v.travelProtection === undefined || isTravelProtection(v.travelProtection)) &&
     (v.exchangeRates === undefined || (Array.isArray(v.exchangeRates) && v.exchangeRates.length <= 50 && v.exchangeRates.every(isExchangeRate) && new Set(v.exchangeRates.map(r => `${r.base}/${r.target}`)).size === v.exchangeRates.length)) &&
     (v.expenses === undefined || (Array.isArray(v.expenses) && v.expenses.length <= 2000 && v.expenses.every(isExpense) && new Set(v.expenses.map(e => e.id)).size === v.expenses.length)) &&
+    (v.wrapUp === undefined || isWrapUp(v.wrapUp)) &&
     (v.luggageWeights === undefined || (!!v.luggageWeights && typeof v.luggageWeights === 'object' && ['carryActual','carryLimit','checkedActual','checkedLimit'].every(key => {const n=(v.luggageWeights as Record<string,unknown>)[key]; return n === undefined || (typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1000);}))) &&
     Array.isArray(v.customRules) && v.customRules.every(rule => !!rule && typeof rule.id === 'string' && typeof rule.name === 'string' && typeof rule.description === 'string' && typeof rule.icon === 'string' && (rule.behavior === 'CARRY' || rule.behavior === 'CHECK') && typeof rule.styleClass === 'string');
 }
@@ -73,7 +75,7 @@ export function validateBackup(value: unknown): ListBackup {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('備份格式不正確');
   const v = value as Omit<Partial<ListBackup>, 'version'> & {version?: unknown};
   const version = v.version;
-  if (v.format !== 'journey-guardian-lists' || typeof version !== 'number' || !Number.isInteger(version) || version < 1 || version > 13 || typeof v.exportedAt !== 'string' || !Number.isFinite(Date.parse(v.exportedAt)) || !Array.isArray(v.lists) || v.count !== v.lists.length || !v.lists.every(validateList)) throw new Error('備份資料損壞或版本不相容');
+  if (v.format !== 'journey-guardian-lists' || typeof version !== 'number' || !Number.isInteger(version) || version < 1 || version > 14 || typeof v.exportedAt !== 'string' || !Number.isFinite(Date.parse(v.exportedAt)) || !Array.isArray(v.lists) || v.count !== v.lists.length || !v.lists.every(validateList)) throw new Error('備份資料損壞或版本不相容');
   if (version < 3 && v.lists.some(list => list.documents !== undefined)) throw new Error('備份版本與旅程資料不相容');
   if (version < 4 && v.lists.some(list => list.disruptions !== undefined || list.transportPlans !== undefined)) throw new Error('備份版本與旅程變動資料不相容');
   if (version < 5 && v.lists.some(list => list.travelProtection !== undefined)) throw new Error('備份版本與旅程守護資料不相容');
@@ -86,7 +88,8 @@ export function validateBackup(value: unknown): ListBackup {
   if (version < 12 && v.lists.some(list => list.documents?.some(doc => doc.reference !== undefined))) throw new Error('備份版本與訂位代號資料不相容');
   if (version < 13 && v.lists.some(list => list.expenses?.some(expense => expense.payment !== undefined))) throw new Error('備份版本與付款方式資料不相容');
   if (new Set(v.lists.map(x => x.id)).size !== v.lists.length) throw new Error('備份包含重複的清單識別碼');
-  return { ...v, version: 13, lists: v.lists.map(withMigratedExpenseItems) } as ListBackup;
+  if (version < 14 && v.lists.some(list => list.wrapUp !== undefined)) throw new Error('備份版本與旅後整理資料不相容');
+  return { ...v, version: 14, lists: v.lists.map(withMigratedExpenseItems) } as ListBackup;
 }
 
 function withMigratedExpenseItems(list: ListSnapshot): ListSnapshot {
@@ -225,7 +228,7 @@ export class ListRepository {
   }
   async backup(now = new Date()): Promise<ListBackup> {
     const lists = await this.getAll();
-    return { format: 'journey-guardian-lists', version: 13, exportedAt: now.toISOString(), count: lists.length, lists: lists.map(withMigratedExpenseItems) };
+    return { format: 'journey-guardian-lists', version: 14, exportedAt: now.toISOString(), count: lists.length, lists: lists.map(withMigratedExpenseItems) };
   }
   async previewImport(value: unknown, corrections: LegacyCorrections = {}) {
     const backup = normalizeBackup(value, corrections);

@@ -4,6 +4,7 @@ import type { TripDisruption } from '../domain/tripDisruptions';
 import type { TransportPlan } from '../domain/transportPlan';
 import type { Expense, ExchangeRate, CrossBorderItem } from '../domain/expenses';
 import type { TravelProtection } from '../domain/travelProtection';
+import type { WrapUp } from '../domain/wrapUp';
 import { CustomRuleDef, ItemCategory, PackingItem, PreFlightTask } from '../types';
 
 type SortBy = 'default' | 'name' | 'category' | 'rule' | 'weight';
@@ -42,6 +43,7 @@ export type ListSnapshot = {
   crossBorderItems?: CrossBorderItem[];
   exchangeRates?: ExchangeRate[];
   luggageWeights?: {carryActual?: number;carryLimit?: number;checkedActual?: number;checkedLimit?: number};
+  wrapUp?: WrapUp;
 };
 
 export type ListIndexEntry = {

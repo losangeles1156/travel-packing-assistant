@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openCheckpoint } from './route.mjs';
 
 const ticket = `長榮航空 電子機票行程單
 訂位代號：ABC123
@@ -29,6 +30,7 @@ test('shared flight confirmation lists each flight for review before it is saved
   await expect(docs.getByRole('button', { name: /檢查後加入：長榮航空 BR198/ })).toHaveCount(0);
   await expect(docs.getByRole('button', { name: /檢查後加入：長榮航空 BR197/ })).toBeVisible();
   await expect(docs.getByRole('heading', { name: '長榮航空 BR198' })).toBeVisible();
+  await openCheckpoint(page, '抵達入境');
   await expect(page.getByRole('region', { name: '緊急資訊卡' }).getByText('長榮航空 BR198')).toBeVisible();
 });
 
@@ -44,7 +46,7 @@ test('shared hotel confirmation waits for a trip, then offers the stay', async (
 });
 
 test('pasting text that is not a confirmation points to manual entry', async ({ page }) => {
-  await page.goto('/'); await page.getByLabel('目的地').fill('東京'); await page.getByRole('button', { name: '建立旅程' }).click();
+  await page.goto('/'); await page.getByLabel('目的地').fill('東京'); await page.getByRole('button', { name: '建立旅程' }).click(); await openCheckpoint(page, '機場與航班');
   const docs = page.getByRole('region', { name: '航班與住宿' });
   await docs.locator('.booking-import summary').click();
   await docs.getByLabel('確認信文字').fill('今天天氣很好');
