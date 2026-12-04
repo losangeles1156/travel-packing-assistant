@@ -44,6 +44,8 @@ import TripWrapUp from './wrapup/TripWrapUp';
 import ReturnDayCard from './wrapup/ReturnDayCard';
 import PackingOverview, { PackingCategories, categoryIcons, placeOf } from './packing/PackingOverview';
 import Icon from './route/Icon';
+import { StatusMark } from './route/RouteMarks';
+import type { CheckStatus } from '../domain/checkpoints';
 import TripDocuments from './TripDocuments';
 import TripDisruptions from './TripDisruptions';
 import TransportPlans from './TransportPlans';
@@ -1425,287 +1427,116 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
               </div>
             ))}
           </>} />
-        <h3 className="pk-section-title">出入境風險檢查</h3>
-        <div className="risk-info mb-5 rounded-2xl border px-4 py-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        <section className="rk" aria-labelledby="rk-title" data-status={riskGateReport.blocking > 0 ? 'risk' : riskReport.summary.total > 0 ? 'attention' : 'ready'}>
+          <div className="rk-head">
             <div>
-              <div className="text-sm font-black text-rose-800">
-                <i className="fa-solid fa-gavel mr-2" />
-                {riskBannerCopy.title}
-              </div>
-              <div className="mt-1 text-xs font-bold text-rose-700">
-                {riskBannerCopy.description}
-              </div>
+              <p className="rt-eyebrow">RISK CHECK</p>
+              <h3 id="rk-title">出入境風險檢查</h3>
+              <p className="rk-meta">來源核對日期 {RISK_RULESET_META.updatedAt}；規則會變更，請查詢最新資料</p>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {riskBannerCopy.badges.map((badge: string, idx: number) => (
-                <span
-                  key={`${badge}-${idx}`}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-black ${idx === 0 ? 'bg-rose-700 text-white' : 'bg-red-700 text-white'
-                    }`}
-                >
-                  {badge}
-                </span>
-              ))}
-            </div>
-          </div>
-          <details className="risk-settings"><summary>風險顯示與判定設定</summary><div className="mt-3 flex gap-2">
-            <button
-              onClick={() => handleRiskCopyVariantChange('serious')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-black border transition ${riskCopyVariant === 'serious'
-                ? 'border-rose-700 bg-rose-700 text-white'
-                : 'border-rose-300 bg-white text-rose-700 hover:bg-rose-100'
-                }`}
-            >
-              法規嚴肅版
-            </button>
-            <button
-              onClick={() => handleRiskCopyVariantChange('friendly')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-black border transition ${riskCopyVariant === 'friendly'
-                ? 'border-rose-700 bg-rose-700 text-white'
-                : 'border-rose-300 bg-white text-rose-700 hover:bg-rose-100'
-                }`}
-            >
-              旅客易懂版
-            </button>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-black text-rose-700">風險模式：</span>
-            <button
-              onClick={() => handleRiskModeChange('standard')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-black border ${
-                riskMode === 'standard'
-                  ? 'border-slate-700 bg-slate-700 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              一般（只擋 Critical）
-            </button>
-            <button
-              onClick={() => handleRiskModeChange('conservative')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-black border ${
-                riskMode === 'conservative'
-                  ? 'border-rose-700 bg-rose-700 text-white'
-                  : 'border-rose-300 bg-white text-rose-700 hover:bg-rose-100'
-              }`}
-            >
-              保守（Critical + High 必清零）
-            </button>
-          </div>
-          <div className={`mt-2 rounded-lg border px-2.5 py-2 text-[11px] font-bold ${riskModeGuidance.panelClass}`}>
-            <div>{riskModeGuidance.title}</div>
-            <div className="mt-0.5 opacity-90">{riskModeGuidance.description}</div>
-          </div>
-          {riskMode === 'standard' && (
-            <div className="mt-2 rounded-lg border border-red-300 bg-red-100/80 px-2.5 py-2 text-[11px] font-black text-red-800">
-              <i className="fa-solid fa-triangle-exclamation mr-1.5" />
-              注意：一般模式不會強制擋下 High 風險。若你的目標是風險清零，建議切回保守模式。
-            </div>
-          )}
-          </details>
-        </div>
-
-        <div
-          className={`mb-5 rounded-2xl border p-4 ${riskGateReport.blocking > 0
-            ? 'border-red-300 bg-red-50'
-            : riskReport.summary.total > 0
-              ? 'border-amber-300 bg-amber-50'
-              : 'border-amber-200 bg-amber-50'
-            }`}
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className={`text-sm font-black ${riskGateReport.blocking > 0 ? 'text-red-700' : 'text-slate-800'}`}>
-                <i className="fa-solid fa-shield-halved mr-2"></i>出入境風險檢查
-              </div>
-              <div className="mt-1 text-[11px] text-slate-500">
-                來源核對日期 {RISK_RULESET_META.updatedAt}；規則會變更，請查詢最新資料
-              </div>
-              <div className="text-[11px] text-slate-500">資料可能不完整，請向航空公司與目的地主管機關確認；此結果不代表已符合規定。</div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-black bg-red-100 text-red-700">
-                Critical {riskReport.summary.critical}
-              </span>
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-black bg-orange-100 text-orange-700">
-                High {riskReport.summary.high}
-              </span>
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-black bg-amber-100 text-amber-700">
-                Medium {riskReport.summary.medium}
-              </span>
-            </div>
+            <dl className="rk-counts">
+              <div data-status="risk"><dt>Critical</dt><dd className="pk-num" data-zero={riskReport.summary.critical === 0 || undefined}>{riskReport.summary.critical}</dd></div>
+              <div data-status="risk"><dt>High</dt><dd className="pk-num" data-zero={riskReport.summary.high === 0 || undefined}>{riskReport.summary.high}</dd></div>
+              <div data-status="attention"><dt>Medium</dt><dd className="pk-num" data-zero={riskReport.summary.medium === 0 || undefined}>{riskReport.summary.medium}</dd></div>
+            </dl>
           </div>
 
-          <div className={`mt-3 rounded-xl border px-3 py-2 text-sm font-bold ${riskGateReport.blocking > 0
-            ? 'border-red-200 bg-red-100/60 text-red-700'
-            : 'border-amber-200 bg-amber-50 text-amber-800'
-            }`}>
-            {riskGateReport.blocking > 0
+          <div className="rk-banner">
+            <Icon name="rules" size={22} tone="line" />
+            <div><strong>{riskBannerCopy.title}</strong><p>{riskBannerCopy.description}</p></div>
+            <p className="rk-tags">{riskBannerCopy.badges.map((badge: string, idx: number) => <span key={`${badge}-${idx}`}>{badge}</span>)}</p>
+          </div>
+          <p className="rk-verdict">
+            <StatusMark status={riskGateReport.blocking > 0 ? 'risk' : 'attention'} size={16} />
+            <span>{riskGateReport.blocking > 0
               ? `尚有 ${riskGateReport.blocking} 個高風險項目，請先處理再完成。`
-              : riskReport.summary.total > 0 ? `有 ${riskReport.summary.total} 項需要查證；品名無法確認是否合規。` : '未辨識到提示不代表物品合規；仍須自行確認航空與出入境規定。'}
-          </div>
-          {riskGateReport.blocking > 0 && (
-            <div className="mt-2 text-xs font-semibold text-red-700">
-              為什麼這很重要：高風險項目可能在安檢被沒收、延誤登機，嚴重時會有罰款或法律責任。
-            </div>
-          )}
-          {riskGateReport.blocking > 0 && topBlockingIssue?.penalty && (
-            <div className="mt-2 rounded-xl border border-red-300 bg-red-50 px-3 py-2.5 text-xs font-black text-red-800">
-              <i className="fa-solid fa-triangle-exclamation mr-1.5" />
-              最高風險可能後果：{topBlockingIssue.penalty.replace(/^可能後果：/, '')}
-            </div>
-          )}
-          <div className="mt-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
-            <div className="text-xs font-black text-slate-800">
-              <i className="fa-solid fa-stopwatch mr-1.5 text-slate-500" />
-              安檢前 3 分鐘檢查清單
-            </div>
-            <div className="mt-1 text-[11px] text-slate-600">
-              只列出尚未處理的高風險項目，請逐項定位並處理。
-            </div>
+              : riskReport.summary.total > 0 ? `有 ${riskReport.summary.total} 項需要查證；品名無法確認是否合規。` : '未辨識到提示不代表物品合規；仍須自行確認航空與出入境規定。'}</span>
+          </p>
+          {riskGateReport.blocking > 0 && <p className="rk-why">為什麼這很重要：高風險項目可能在安檢被沒收、延誤登機，嚴重時會有罰款或法律責任。</p>}
+          {riskGateReport.blocking > 0 && topBlockingIssue?.penalty && <p className="rk-penalty">最高風險可能後果：{topBlockingIssue.penalty.replace(/^可能後果：/, '')}</p>}
+
+          <div className="rk-gate">
+            <div className="rk-gate-head"><Icon name="checklist" size={22} /><strong>安檢前 3 分鐘檢查清單</strong></div>
+            <p className="rk-meta">只列出尚未處理的高風險項目，請逐項定位並處理。</p>
             {securityGateChecklist.length > 0 ? (
-              <div className="mt-2 space-y-1.5">
+              <ul>
                 {securityGateChecklist.map((issue) => (
-                  <div key={`gate-${issue.itemId}-${issue.type}`} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5">
-                    <div className="min-w-0">
-                      <div className="text-[11px] font-black text-slate-800 truncate">{issue.itemName}</div>
-                      <div className="text-[10px] text-slate-500">{getConsequenceLabel(issue.consequenceLevel)} ・ {issue.severity}</div>
-                    </div>
-                    <button
-                      onClick={() => handleFocusRiskItem(issue.itemId)}
-                      className="shrink-0 text-[11px] font-black px-2.5 py-1 rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
-                    >
-                      定位處理
-                    </button>
-                  </div>
+                  <li key={`gate-${issue.itemId}-${issue.type}`}>
+                    <div><strong>{issue.itemName}</strong><span>{getConsequenceLabel(issue.consequenceLevel)} ・ {issue.severity}</span></div>
+                    <button type="button" className="rk-btn" onClick={() => handleFocusRiskItem(issue.itemId)}>定位處理</button>
+                  </li>
                 ))}
-              </div>
-            ) : (
-              <div className="mt-2 text-[11px] font-semibold text-emerald-700">目前沒有待處理高風險項目。</div>
-            )}
+              </ul>
+            ) : <p className="rk-clear"><StatusMark status="ready" size={14} />目前沒有待處理高風險項目。</p>}
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {riskGateReport.blocking > 0 && (
-              <button
-                onClick={resolveAllBlockingRisks}
-                className="text-xs font-black px-3 py-2 rounded-lg border border-red-200 bg-white text-red-700 hover:bg-red-100 transition"
-              >
-                一鍵處理全部高風險（自動套用建議）
-              </button>
-            )}
-            {lastBulkResolveSnapshot && (
-              <button
-                onClick={undoBulkRiskResolution}
-                className="text-xs font-black px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 transition"
-              >
-                復原上一批處理
-              </button>
-            )}
-          </div>
-
-          {lastBulkResolveSnapshot && (
-            <div className="mt-2 text-[11px] font-semibold text-slate-600">
-              已自動處理 {lastBulkResolveCount} 筆高風險項目，如需可立即復原。
-            </div>
-          )}
+          {(riskGateReport.blocking > 0 || lastBulkResolveSnapshot) && <div className="rk-bulk">
+            {riskGateReport.blocking > 0 && <button type="button" className="rk-btn rk-btn-strong" onClick={resolveAllBlockingRisks}>一鍵處理全部高風險（自動套用建議）</button>}
+            {lastBulkResolveSnapshot && <button type="button" className="rk-btn" onClick={undoBulkRiskResolution}>復原上一批處理</button>}
+          </div>}
+          {lastBulkResolveSnapshot && <p className="rk-meta">已自動處理 {lastBulkResolveCount} 筆高風險項目，如需可立即復原。</p>}
 
           {sortedRiskIssues.length > 0 && (
-            <div className="mt-3 space-y-2">
+            <ul className="rk-issues">
               {sortedRiskIssues.map((issue) => {
                 const issueKey = `${issue.itemId}-${issue.type}`;
                 const isExpanded = expandedRiskKey === issueKey;
                 const defaultAction = getDefaultRiskAction(issue);
-                const consequenceClass =
-                  issue.consequenceLevel === 'LEGAL'
-                    ? 'bg-rose-700 text-white'
-                    : issue.consequenceLevel === 'FINE'
-                      ? 'bg-red-700 text-white'
-                      : issue.consequenceLevel === 'CONFISCATION'
-                        ? 'bg-orange-200 text-orange-900'
-                        : 'bg-amber-200 text-amber-900';
-                const cardClass =
-                  issue.consequenceLevel === 'LEGAL'
-                    ? 'border-rose-300 bg-rose-50/95 shadow-md shadow-rose-100'
-                    : issue.consequenceLevel === 'FINE'
-                      ? 'border-red-300 bg-red-50/95 shadow-md shadow-red-100'
-                      : issue.consequenceLevel === 'CONFISCATION'
-                        ? 'border-orange-300 bg-orange-50/90'
-                        : 'border-amber-200 bg-amber-50/85';
-                const severityClass =
-                  issue.severity === 'Critical'
-                    ? 'bg-red-100 text-red-700'
-                    : issue.severity === 'High'
-                      ? 'bg-orange-100 text-orange-700'
-                      : 'bg-amber-100 text-amber-700';
-
+                const level: CheckStatus = riskGateReport.blockingIssues.some(blocking => blocking.itemId === issue.itemId && blocking.type === issue.type) || issue.consequenceLevel === 'LEGAL' || issue.consequenceLevel === 'FINE' ? 'risk' : 'attention';
                 return (
-                  <div key={issueKey} className={`rounded-xl border px-3 py-2.5 ${cardClass}`}>
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${consequenceClass}`}>
-                            {getConsequenceLabel(issue.consequenceLevel)}
-                          </span>
-                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${severityClass}`}>
-                            {issue.severity}
-                          </span>
-                          <span className="text-xs font-black text-slate-800 truncate">{issue.itemName}</span>
-                        </div>
-                        <div className="mt-1 text-xs text-slate-600">{issue.reason}</div>
-                        <div className="mt-1 text-[11px] font-bold text-slate-700">建議：{issue.action}</div>
-                        {issue.penalty && (
-                          <div className="mt-1 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-black text-red-700">
-                            可能後果：{issue.penalty.replace(/^可能後果：/, '')}
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex gap-2 shrink-0">
-                        {issue.type !== 'REVIEW' && <button
-                          onClick={() => resolveRiskIssue(issue, defaultAction)}
-                          className="text-xs font-black px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
-                        >
-                          {defaultAction === 'MOVE_TO_CARRY_ON'
-                            ? '改為手提'
-                            : defaultAction === 'MOVE_TO_CHECKED'
-                              ? '改為託運'
-                              : '移除項目'}
-                        </button>}
-                        <button
-                          onClick={() => setExpandedRiskKey(isExpanded ? null : issueKey)}
-                          className="text-xs font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
-                        >
-                          {isExpanded ? '收合' : '詳情'}
-                        </button>
+                  <li key={issueKey} className="rk-issue" data-status={level}>
+                    <div className="rk-issue-top">
+                      <StatusMark status={level} size={16} />
+                      <div className="rk-issue-copy">
+                        <h4>{issue.itemName}</h4>
+                        <p className="rk-tags"><span>{getConsequenceLabel(issue.consequenceLevel)}</span><span>{issue.severity}</span></p>
                       </div>
                     </div>
-
+                    <p>{issue.reason}</p>
+                    <p className="rk-action">建議：{issue.action}</p>
+                    {issue.penalty && <p className="rk-penalty">可能後果：{issue.penalty.replace(/^可能後果：/, '')}</p>}
+                    <div className="rk-issue-actions">
+                      {issue.type !== 'REVIEW' && <button type="button" className="rk-btn rk-btn-strong" onClick={() => resolveRiskIssue(issue, defaultAction)}>
+                        {defaultAction === 'MOVE_TO_CARRY_ON' ? '改為手提' : defaultAction === 'MOVE_TO_CHECKED' ? '改為託運' : '移除項目'}
+                      </button>}
+                      <button type="button" className="rk-btn" aria-expanded={isExpanded} onClick={() => setExpandedRiskKey(isExpanded ? null : issueKey)}>{isExpanded ? '收合' : '詳情'}</button>
+                    </div>
                     {isExpanded && (
-                      <div className="mt-2 border-t border-slate-100 pt-2 text-[11px] text-slate-500 space-y-1">
+                      <div className="rk-detail">
                         <div>規則 ID：{issue.ruleId}</div>
                         <div>命中詞：{issue.matchedKeyword || '-'}（{issue.matchedFrom === 'synonym' ? '同義詞' : '關鍵字'}）</div>
                         <div>依據：{issue.source}</div>
-                        {(issue.sourceUrls || []).map((source: {label:string;url:string})=><div key={source.url}><a href={source.url} target="_blank" rel="noopener noreferrer" className="underline text-blue-700">{source.label}</a></div>)}
+                        {(issue.sourceUrls || []).map((source: {label:string;url:string})=><div key={source.url}><a href={source.url} target="_blank" rel="noopener noreferrer">{source.label}</a></div>)}
                         <div>後果等級：{getConsequenceLabel(issue.consequenceLevel)}</div>
                         <div>可能後果：{issue.penalty || '-'}</div>
-                        <div>
-                          適用範圍請依官方來源確認；目前行程欄位不足以判定實際起訖機場與入境地。
-                        </div>
+                        <div>適用範圍請依官方來源確認；目前行程欄位不足以判定實際起訖機場與入境地。</div>
                         <div>來源核對：{issue.ruleUpdatedAt || '-'}</div>
                       </div>
                     )}
-                  </div>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           )}
+          {riskGateTouched && riskGateReport.blocking > 0 && <p className="rk-why">產品核心：先清除違規風險，再進入最終清單。</p>}
+          <p className="rk-meta">資料可能不完整，請向航空公司與目的地主管機關確認；此結果不代表已符合規定。</p>
 
-          {riskGateTouched && riskGateReport.blocking > 0 && (
-            <div className="mt-3 text-xs font-bold text-red-600">
-              產品核心：先清除違規風險，再進入最終清單。
+          <details className="rk-settings">
+            <summary>風險顯示與判定設定</summary>
+            <p className="rk-label">提示文字</p>
+            <div className="prep-seg prep-seg-sm" role="group" aria-label="提示文字">
+              <button type="button" aria-pressed={riskCopyVariant === 'serious'} onClick={() => handleRiskCopyVariantChange('serious')}>法規嚴肅版</button>
+              <button type="button" aria-pressed={riskCopyVariant === 'friendly'} onClick={() => handleRiskCopyVariantChange('friendly')}>旅客易懂版</button>
             </div>
-          )}
-        </div>
+            <p className="rk-label">風險模式</p>
+            <div className="rk-modes" role="group" aria-label="風險模式">
+              <button type="button" aria-pressed={riskMode === 'standard'} onClick={() => handleRiskModeChange('standard')}>一般（只擋 Critical）</button>
+              <button type="button" aria-pressed={riskMode === 'conservative'} onClick={() => handleRiskModeChange('conservative')}>保守（Critical + High 必清零）</button>
+            </div>
+            <p className="rk-mode-note"><strong>{riskModeGuidance.title}</strong><span>{riskModeGuidance.description}</span></p>
+            {riskMode === 'standard' && <p className="rk-penalty">注意：一般模式不會強制擋下 High 風險。若你的目標是風險清零，建議切回保守模式。</p>}
+          </details>
+        </section>
 
         {/* Sorting Options */}
         <div className="rt-sort flex items-center gap-3 mb-4 overflow-x-auto pb-1 scrollbar-hide">
@@ -1743,21 +1574,21 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
         </div>
 
         {/* Sticky Header Control Group */}
-        <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-md pt-4 pb-2 px-4 -mx-4 border-b border-slate-100 mb-4 transition-all shadow-sm">
+        <div className="pk-tools sticky top-0 z-20">
           {/* 1. Search Bar (Top Priority) */}
-          <div className="relative mb-3">
-            <i className="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+          <div className="pk-search relative">
+            <span className="pk-search-icon"><Icon name="search" size={20} tone="muted" /></span>
             <input
               type="text"
               placeholder="搜尋物品（名稱）..."
               value={itemSearch}
               onChange={(e) => setItemSearch(e.target.value)}
-              className="w-full pl-10 pr-10 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition"
+              className="pk-search-input"
             />
             {itemSearch.trim() && (
               <button
                 onClick={() => setItemSearch('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                className="pk-search-clear"
                 aria-label="清除搜尋"
               >
                 <i className="fa-solid fa-xmark"></i>
@@ -1765,44 +1596,41 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="pk-cat-row">
             <PackingCategories items={items} activeCategory={activeCategory} onCategory={setActiveCategory} />
 
             {/* 3. Batch Actions (Compact) */}
-            <div className="flex gap-1 shrink-0 border-l border-slate-200 pl-3">
+            <div className="pk-batch" role="group" aria-label="批次選擇">
               <button
                 onClick={() => handleBulkSetChecked(true)}
-                className="w-9 h-9 flex items-center justify-center rounded-lg bg-slate-50 text-slate-600 border border-slate-200 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 transition"
+                type="button"
                 title="全選"
               >
-                <i className="fa-solid fa-check-double text-xs"></i>
+                全選
               </button>
               <button
                 onClick={() => handleBulkSetChecked(false)}
-                className="w-9 h-9 flex items-center justify-center rounded-lg bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100 transition"
+                type="button"
                 title="全不選"
               >
-                <i className="fa-solid fa-xmark text-xs"></i>
+                全不選
               </button>
             </div>
           </div>
         </div>
 
-        <div className="md:hidden fixed bottom-0 left-0 right-0 z-20 border-t border-slate-200 bg-white/95 backdrop-blur px-4 py-3" style={{bottom:'calc(4rem + env(safe-area-inset-bottom))'}}>
+        <div className="pk-cta md:hidden fixed bottom-0 left-0 right-0 z-20" style={{bottom:'calc(4rem + env(safe-area-inset-bottom))'}}>
           <button
             onClick={handleFinish}
             disabled={riskGateReport.blocking > 0}
-            className={`w-full px-5 py-3 rounded-xl font-black text-base transition shadow-lg flex items-center justify-center gap-2 ${riskGateReport.blocking > 0
-              ? 'bg-slate-200 text-slate-400 shadow-slate-100 cursor-not-allowed'
-              : 'bg-slate-900 text-white hover:bg-blue-600 shadow-slate-200'
-              }`}
+            type="button"
           >
+            {riskGateReport.blocking > 0 ? <StatusMark status="risk" size={16} /> : <Icon name="check" size={20} tone="white" />}
             {riskGateReport.blocking > 0 ? `先排除高風險 (${riskGateReport.blocking})` : '完成並歸類'}
-            <i className="fa-solid fa-check-circle"></i>
           </button>
         </div>
 
-        <div className="mt-2 text-xs text-slate-500 flex items-center justify-between">
+        <div className="pk-shown">
           <span>顯示 {displayItems.length} 項 • 已選 {filteredSelectedCount} 項</span>
           {itemSearch.trim() && (
             <span className="text-slate-400">篩選中</span>
@@ -1810,8 +1638,8 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden mb-6">
-        <div className="divide-y divide-slate-50">
+      <div className="pk-list">
+        <div>
           {displayItems.length > 0 ? (
             displayItems.map((item, index) => {
               const ruleConfig = getRuleConfig(item.rule);
@@ -1824,7 +1652,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
               return (
                 <React.Fragment key={item.id}>
                   {showGroupHeader && (
-                    <div className="bg-slate-50/95 px-5 py-2 border-b border-t border-slate-100 text-xs font-black text-slate-500 tracking-wider uppercase first:border-t-0">
+                    <div className="pk-group">
                       {item.category}
                     </div>
                   )}
@@ -1889,10 +1717,10 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
         </div>
 
         {/* Add Custom Item & Rule Selection */}
-        <div className="p-6 bg-slate-50/80 border-t border-slate-100">
-          <div className="flex flex-col sm:flex-row gap-3">
+        <div className="pk-add">
+          <div className="pk-add-row">
             <div className="flex-1 relative">
-              <i className="fa-solid fa-plus absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+              <span className="pk-search-icon"><Icon name="plus" size={20} tone="muted" /></span>
               <input
                 type="text"
                 placeholder={activeCategory === 'ALL' ? '新增物品 (歸類為雜項)...' : `新增物品到「${activeCategory}」...`}
@@ -1947,15 +1775,13 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
       </div>
 
       {/* Custom Rule Manager Section */}
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+      <div className="pk-rules-manager">
         <button
           onClick={() => setShowRuleManager(!showRuleManager)}
           className="w-full p-4 flex items-center justify-between text-left hover:bg-slate-50 transition"
         >
           <div className="flex items-center gap-2 text-slate-800 font-bold">
-            <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center">
-              <i className="fa-solid fa-gear"></i>
-            </div>
+<Icon name="rules" size={22} />
             管理自訂行李規則 (Advanced)
           </div>
           <i className={`fa-solid fa-chevron-down text-slate-400 transition-transform ${showRuleManager ? 'rotate-180' : ''}`}></i>

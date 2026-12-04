@@ -17,7 +17,7 @@ test('verified references show scope and ambiguous food remains a review item',a
   await page.getByRole('button',{name:'行李',exact:true}).click();
   await page.getByPlaceholder('新增物品 (歸類為雜項)...').fill('牛肉乾');
   await page.getByRole('button',{name:'新增',exact:true}).click();
-  const card=page.locator('div.rounded-xl').filter({hasText:'肉及含肉加工食品的檢疫條件'}).last();
+  const card=page.locator('li.rk-issue').filter({hasText:'肉及含肉加工食品的檢疫條件'}).last();
   await expect(card).toContainText('不能僅由品名判定');
   await expect(card.getByRole('button',{name:'移除項目'})).toHaveCount(0);
   await card.getByRole('button',{name:'詳情'}).click();
