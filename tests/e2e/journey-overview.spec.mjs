@@ -29,7 +29,7 @@ test('the route shows six checkpoints and each opens a page that leads to the re
   await expect(changes.getByText('請先在「航班與住宿」新增航班。')).toBeVisible();
 
   await page.getByRole('button', { name: '行李', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '客製化您的清單' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '行李清單', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '路線', exact: true }).click();
   await expect(route).toBeVisible();
 });

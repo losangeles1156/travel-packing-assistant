@@ -42,7 +42,8 @@ import { loadConfirmedCurrencies } from '../services/currencyReview';
 import { downloadListBackup } from '../services/backupDownload';
 import TripWrapUp from './wrapup/TripWrapUp';
 import ReturnDayCard from './wrapup/ReturnDayCard';
-import PackingItemIcon from './PackingItemIcon';
+import PackingOverview, { PackingCategories, categoryIcons, placeOf } from './packing/PackingOverview';
+import Icon from './route/Icon';
 import TripDocuments from './TripDocuments';
 import TripDisruptions from './TripDisruptions';
 import TransportPlans from './TransportPlans';
@@ -1385,18 +1386,11 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
       </div>
       <div hidden={journeySection !== 'packing'}>
       <button type="button" className="rt-crumb" onClick={() => { setJourneySection('overview'); setCheckpointId('prep'); window.scrollTo({ top: 0 }); }}>← T01 出發前準備：證件、上網、行李重量</button>
-      {/* Step 1 Header */}
-      <div className="bg-white p-6 rounded-2xl shadow-lg shadow-slate-200/50 mb-6 border border-slate-100">
-        <div className="flex flex-col md:flex-row md:justify-between md:items-center mb-6 gap-4">
-          <div>
-            <h2 className="text-2xl font-bold text-slate-800">客製化您的清單</h2>
-            <p className="text-sm text-slate-500">系統已為 {duration} 天的 {destination} 之旅預選物品</p>
-            <div className="mt-2 text-xs text-slate-500 font-bold">
-              {SUPPORTED_COUNTRIES.find(c => c.code === tripCountry)?.name || tripCountry} ・
-              {SUPPORTED_DIRECTIONS.find(d => d.code === tripDirection)?.name || tripDirection}
-            </div>
-          </div>
-          <div className="flex gap-2">
+      <div className="pk-page">
+        <PackingOverview items={items} destination={destination} duration={duration}
+          routeLabel={`${SUPPORTED_COUNTRIES.find(c => c.code === tripCountry)?.name || tripCountry}・${SUPPORTED_DIRECTIONS.find(d => d.code === tripDirection)?.name || tripDirection}`}
+          weights={luggageWeights} onWeightChange={setLuggageWeights} onOpenRules={onOpenRegulations}
+          actions={<>
             <button
               onClick={resetToNewTrip}
               className="bg-white text-slate-700 px-4 py-3 rounded-xl font-bold border border-slate-200 hover:border-blue-300 hover:text-blue-700 transition shadow-sm flex items-center justify-center gap-2"
@@ -1430,8 +1424,8 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
                 <span className="text-xs">協作中</span>
               </div>
             ))}
-          </div>
-        </div>
+          </>} />
+        <h3 className="pk-section-title">出入境風險檢查</h3>
         <div className="risk-info mb-5 rounded-2xl border px-4 py-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -1772,42 +1766,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
           </div>
 
           <div className="flex items-center justify-between gap-3">
-            {/* 2. Category Tabs (Scrollable) */}
-            <div className="flex overflow-x-auto gap-2 pb-1 scrollbar-hide mask-linear-fade flex-1 min-w-0">
-              <button
-                onClick={() => setActiveCategory('ALL')}
-                className={`px-4 py-2 rounded-full whitespace-nowrap text-xs font-bold transition-all flex items-center gap-1.5 ${activeCategory === 'ALL'
-                  ? 'bg-slate-800 text-white shadow-md shadow-slate-200'
-                  : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-100'
-                  }`}
-              >
-                <i className={`fa-solid fa-layer-group ${activeCategory === 'ALL' ? 'text-blue-300' : 'text-slate-400'}`}></i>
-                全部
-              </button>
-              {Object.values(ItemCategory).map(cat => {
-                let icon = '';
-                switch (cat) {
-                  case ItemCategory.CLOTHES: icon = 'fa-shirt'; break;
-                  case ItemCategory.ELECTRONICS: icon = 'fa-plug'; break;
-                  case ItemCategory.TOILETRIES: icon = 'fa-pump-soap'; break;
-                  case ItemCategory.LIFESTYLE: icon = 'fa-umbrella'; break;
-                  default: icon = 'fa-box';
-                }
-                return (
-                  <button
-                    key={cat}
-                    onClick={() => setActiveCategory(cat)}
-                    className={`px-4 py-2 rounded-full whitespace-nowrap text-xs font-bold transition-all flex items-center gap-1.5 ${activeCategory === cat
-                      ? 'bg-slate-800 text-white shadow-md shadow-slate-200'
-                      : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-100'
-                      }`}
-                  >
-                    <i className={`fa-solid ${icon} ${activeCategory === cat ? 'text-blue-300' : 'text-slate-400'}`}></i>
-                    {cat}
-                  </button>
-                );
-              })}
-            </div>
+            <PackingCategories items={items} activeCategory={activeCategory} onCategory={setActiveCategory} />
 
             {/* 3. Batch Actions (Compact) */}
             <div className="flex gap-1 shrink-0 border-l border-slate-200 pl-3">
@@ -1880,23 +1839,18 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
                     }`}
                   >
                     <div role="checkbox" aria-checked={item.checked} aria-label={`選擇 ${item.name}`} tabIndex={0} className="packing-item-select flex items-center flex-1 cursor-pointer select-none" onClick={() => handleToggleCheck(item.id)} onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); handleToggleCheck(item.id); } }}>
-                      <div className={`packing-item-check w-5 h-5 rounded-md border flex items-center justify-center transition-all ${item.checked ? 'bg-blue-600 border-blue-600 text-white' : 'border-slate-300 text-transparent bg-white'}`}>
-                        <i className="fa-solid fa-check text-[10px]"></i>
-                      </div>
-                      <PackingItemIcon id={item.id} category={item.category} />
-                      <div className={`packing-item-copy ${item.checked ? 'opacity-100' : 'opacity-60 grayscale'}`}>
+                      <span className="packing-item-check"><Icon name="check" size={26} tone={item.checked ? 'line' : 'muted'} /></span>
+                      <span className="packing-item-cat"><Icon name={categoryIcons[item.category as ItemCategory] ?? 'box'} size={24} tone="muted" /></span>
+                      <div className="packing-item-copy">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <p className={`text-base ${item.checked ? 'font-bold text-slate-800' : 'font-medium text-slate-600'}`}>{item.name}</p>
+                          <p>{item.name}</p>
                           {item.weight && (
                             <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 flex items-center gap-1">
                               <i className="fa-solid fa-weight-hanging text-[8px]"></i> {item.weight}kg
                             </span>
                           )}
                         </div>
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold flex items-center gap-1 w-fit mt-1 border ${ruleConfig.style} ${item.checked ? '' : 'opacity-70'}`}>
-                          <i className={`fa-solid ${ruleConfig.icon}`}></i>
-                          {ruleConfig.label}
-                        </span>
+                        <span className="packing-item-meta">{placeOf(item.rule)}<span className="packing-item-rule">{ruleConfig.label}</span></span>
                       </div>
                     </div>
 

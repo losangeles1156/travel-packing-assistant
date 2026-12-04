@@ -3,6 +3,7 @@ import { checkCounts, relativeDay, type Checkpoint, type CheckpointId } from '..
 import type { TripPhase } from '../../domain/wrapUp';
 import { tripLength } from '../../domain/expenses';
 import { dotDate, PassStamp, StationBadge, StatusMark, StatusText, statusLabels } from './RouteMarks';
+import Icon from './Icon';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -45,7 +46,7 @@ export default function RouteHome({ checkpoints, destination, trip, today, phase
       </div>
       <div className="rt-hero-side">
         <button type="button" className="rt-emergency" onClick={onEmergency}>
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14" /><path d="M5 12h14" /></svg>緊急
+          <Icon name="emergency" size={18} tone="current" />緊急
         </button>
         <h2 className={name.length <= 6 ? 'rt-destination rt-vertical' : 'rt-destination'}>{name}</h2>
       </div>

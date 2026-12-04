@@ -73,7 +73,7 @@ test('flight and lodging records require confirmation and survive backup restore
   await expect(changes.getByText('航空公司測試通知',{exact:false})).toBeVisible();
   await expect(transport.getByText('測試機場接送')).toBeVisible();
   await openCheckpoint(page, '出發前準備');
-  await expect(protection.getByText('測試保險公司')).toBeVisible();
+  await expect(protection.getByLabel('保險公司',{exact:true})).toHaveValue('測試保險公司');
   await page.getByRole('button',{name:'工具'}).click();
   const backup=page.locator('section[aria-label="本機資料備份"]');
   await backup.locator('summary').click();
@@ -92,7 +92,7 @@ test('flight and lodging records require confirmation and survive backup restore
   await expect(changes.getByText('航空公司測試通知',{exact:false})).toBeVisible();
   await expect(transport.getByText('測試機場接送')).toBeVisible();
   await openCheckpoint(page, '出發前準備');
-  await expect(protection.getByText('測試保險公司')).toBeVisible();
+  await expect(protection.getByLabel('保險公司',{exact:true})).toHaveValue('測試保險公司');
 });
 
 test('flight and lodging records remain isolated between trips', async ({ page }) => {

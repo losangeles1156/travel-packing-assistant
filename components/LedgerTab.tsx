@@ -12,6 +12,7 @@ import { countryCurrency, defaultEntryCurrency, reversedRates, suspectedCurrency
 import { confirmCurrencies, loadConfirmedCurrencies } from '../services/currencyReview';
 import CurrencyCheck from './ledger/CurrencyCheck';
 import DeclareMeter from './ledger/DeclareMeter';
+import Icon from './route/Icon';
 
 export type LedgerContext = { listId: string | null; trip: { start: string; end: string }; destination: string; disruptions: TripDisruption[] };
 type RiskAlert = { expenseId: string; labels: string[]; category: CrossBorderItem['category'] };
@@ -150,7 +151,7 @@ export default function LedgerTab({ onOpenCheckpoint, initialView, context, coun
 
     <div className="ledger-fab">
       <button type="button" className="ledger-fab-secondary" onClick={() => openSheet({ id: Date.now(), text: '' })}>
-        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>拍收據</button>
+        <Icon name="camera" size={20} />拍收據</button>
       <button type="button" className="ledger-fab-primary" onClick={() => openSheet(null)}>
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14" /><path d="M5 12h14" /></svg>記一筆</button>
     </div>

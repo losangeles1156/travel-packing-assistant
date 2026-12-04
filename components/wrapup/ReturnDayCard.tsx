@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Expense } from '../../domain/expenses';
 import type { TripDocument } from '../../domain/tripDocuments';
+import Icon from '../route/Icon';
 
 /** The last day of the trip: the flight home and the last few expenses. Customs items sit in the checkpoint above. */
 export default function ReturnDayCard({ trip, today, documents, expenses, onOpenLedger, onOpenDocuments }: {
@@ -18,7 +19,7 @@ export default function ReturnDayCard({ trip, today, documents, expenses, onOpen
     <h2 id="return-day-title">回家前最後確認</h2>
 
     <div className="return-day-row">
-      <span className="return-day-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15.5l-8-4.5V5.5a1.5 1.5 0 0 0-3 0V11l-8 4.5V17l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-4.5l8 2.5z" /></svg></span>
+      <span className="return-day-icon" aria-hidden="true"><Icon name="plane" size={20} /></span>
       <div>
         <h3>回程航班</h3>
         {flight
@@ -29,7 +30,7 @@ export default function ReturnDayCard({ trip, today, documents, expenses, onOpen
     </div>
 
     <div className="return-day-row">
-      <span className="return-day-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6h16v12H4z M4 10h16 M8 15h4" /></svg></span>
+      <span className="return-day-icon" aria-hidden="true"><Icon name="ledger" size={20} /></span>
       <div>
         <h3>記下最後幾筆花費</h3>
         <p>{todayCount ? `今天已記 ${todayCount} 筆。機場餐飲、最後買的伴手禮也記下來。` : '今天還沒有記帳。機場餐飲、最後買的伴手禮，趁現在記下來。'}</p>

@@ -5,6 +5,7 @@ import LocalBackup from './components/LocalBackup';
 import UpdateNotice from './components/UpdateNotice';
 import ReminderExport from './components/ReminderExport';
 import RegulationsTab from './components/RegulationsTab';
+import Icon, { type IconName } from './components/route/Icon';
 import AdminDashboardTab from './components/AdminDashboardTab';
 import { trackEvent } from './services/analyticsService';
 import { CLOUD_FEATURES_ENABLED } from './services/featureFlags';
@@ -146,13 +147,13 @@ function App() {
       <nav aria-label="主要導覽" className="app-nav rt-nav fixed bottom-0 left-0 right-0 z-40 no-print pb-safe">
         <div className="rt-nav-inner">
           {([
-            { label: '路線', icon: 'M6 4v16 M18 4v16 M6 8h12 M6 16h12', current: activeTab === Tab.GENERATOR && journeyView === 'route', go: () => { setJourneyRequest(previous => ({ view: 'route', id: (previous?.id ?? 0) + 1 })); void handleTabChange(Tab.GENERATOR); } },
-            { label: '行李', icon: 'M5 8h14v12H5z M9 8V5h6v3 M5 13h14', current: activeTab === Tab.GENERATOR && journeyView === 'packing', go: () => { setJourneyRequest(previous => ({ view: 'packing', id: (previous?.id ?? 0) + 1 })); void handleTabChange(Tab.GENERATOR); } },
-            { label: '消費與申報', icon: 'M4 6h16v12H4z M4 10h16 M8 15h4', current: activeTab === Tab.SHOPPING, go: () => { setLedgerView('daily'); void handleTabChange(Tab.SHOPPING); } },
-            { label: '法規', icon: 'M12 4v16 M7 20h10 M5 7h14 M5 7l-3 7a3 3 0 0 0 6 0z M19 7l-3 7a3 3 0 0 0 6 0z', current: activeTab === Tab.REGULATIONS, go: () => openRules('') },
-            ...(adminEnabled ? [{ label: '管理', icon: 'M4 20V10 M10 20V4 M16 20v-7 M22 20H2', current: activeTab === Tab.ADMIN, go: () => void handleTabChange(Tab.ADMIN) }] : []),
+            { label: '路線', icon: 'route' as IconName, current: activeTab === Tab.GENERATOR && journeyView === 'route', go: () => { setJourneyRequest(previous => ({ view: 'route', id: (previous?.id ?? 0) + 1 })); void handleTabChange(Tab.GENERATOR); } },
+            { label: '行李', icon: 'luggage' as IconName, current: activeTab === Tab.GENERATOR && journeyView === 'packing', go: () => { setJourneyRequest(previous => ({ view: 'packing', id: (previous?.id ?? 0) + 1 })); void handleTabChange(Tab.GENERATOR); } },
+            { label: '消費與申報', icon: 'ledger' as IconName, current: activeTab === Tab.SHOPPING, go: () => { setLedgerView('daily'); void handleTabChange(Tab.SHOPPING); } },
+            { label: '法規', icon: 'rules' as IconName, current: activeTab === Tab.REGULATIONS, go: () => openRules('') },
+            ...(adminEnabled ? [{ label: '管理', icon: 'checklist' as IconName, current: activeTab === Tab.ADMIN, go: () => void handleTabChange(Tab.ADMIN) }] : []),
           ]).map(item => <button type="button" key={item.label} aria-current={item.current ? 'page' : undefined} onClick={item.go}>
-            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d={item.icon} /></svg>
+            <Icon name={item.icon} size={24} tone={item.current ? 'line' : 'ink'} />
             <span>{item.label}</span>
           </button>)}
         </div>
