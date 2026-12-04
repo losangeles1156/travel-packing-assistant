@@ -18,7 +18,9 @@ const protectionJs=ts.transpileModule(fs.readFileSync(new URL('../domain/travelP
 const protectionUrl=`data:text/javascript;base64,${Buffer.from(protectionJs).toString('base64')}`;
 const expensesJs=ts.transpileModule(fs.readFileSync(new URL('../domain/expenses.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const expensesUrl=`data:text/javascript;base64,${Buffer.from(expensesJs).toString('base64')}`;
-const js = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace('../domain/guardian',domainUrl).replace('../domain/timezone',tzUrl).replace('../domain/tripDocuments',docsUrl).replace('../domain/tripDisruptions',disruptionsUrl).replace('../domain/transportPlan',transportUrl).replace('../domain/travelProtection',protectionUrl).replace('../domain/expenses',expensesUrl);
+const wrapUpJs=ts.transpileModule(fs.readFileSync(new URL('../domain/wrapUp.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace('./expenses',expensesUrl);
+const wrapUpUrl=`data:text/javascript;base64,${Buffer.from(wrapUpJs).toString('base64')}`;
+const js = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace('../domain/guardian',domainUrl).replace('../domain/timezone',tzUrl).replace('../domain/tripDocuments',docsUrl).replace('../domain/tripDisruptions',disruptionsUrl).replace('../domain/transportPlan',transportUrl).replace('../domain/travelProtection',protectionUrl).replace('../domain/expenses',expensesUrl).replace('../domain/wrapUp',wrapUpUrl);
 const {normalizeBackup, validateBackup, inspectLegacyRequirements, inspectLegacyBackupRequirements, readLegacyLists} = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 const list = {schemaVersion:1,id:'one',updatedAt:'2026-11-07T00:00:00Z',ui:{step:1,activeCategory:'ALL',sortBy:'default'},trip:{destination:'測試',startDate:'2026-11-07',endDate:'2026-11-08',duration:2,country:'JP',direction:'OUTBOUND'},items:[],tasks:[],packedItemIds:[],customRules:[]};
 const backup = {format:'journey-guardian-lists',version:1,exportedAt:'2026-11-07T00:00:00Z',count:1,lists:[list]};
@@ -32,7 +34,7 @@ test('invalid nested data and duplicate IDs are rejected before import', () => {
  assert.throws(()=>normalizeBackup({format:'travel-packing-legacy-backup',version:1,exportedAt:backup.exportedAt,count:1,data:{tpa_list_v1_wrong:JSON.stringify(list)}}));
 });
 test('a blocked upgrade rejects and aborts a later upgrade attempt',async()=>{const {ListRepository}=await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);let request,aborted=false,created=0;globalThis.indexedDB={open(){request={result:{objectStoreNames:{contains:()=>false},createObjectStore:()=>{created++},close:()=>{}},transaction:{abort:()=>{aborted=true}}};queueMicrotask(()=>request.onblocked());return request}};await assert.rejects(()=>new ListRepository('test').getAll(),/升級受阻/);request.onupgradeneeded();assert.equal(aborted,true);assert.equal(created,0);delete globalThis.indexedDB;});
-test('backup reader accepts v1 through v13, emits v13, and rejects future versions',()=>{for (const version of [1,2,3,4,5,6,7,8,9,10,11,12,13]) assert.equal(validateBackup({...backup,version}).version,13);assert.throws(()=>validateBackup({...backup,version:14}),/版本不相容/);assert.throws(()=>validateBackup({...backup,lists:[{...list,documents:[]}]}),/版本/);assert.throws(()=>validateBackup({...backup,version:3,lists:[{...list,disruptions:[]}]}),/版本/);});
+test('backup reader accepts v1 through v14, emits v14, and rejects future versions',()=>{for (const version of [1,2,3,4,5,6,7,8,9,10,11,12,13,14]) assert.equal(validateBackup({...backup,version}).version,14);assert.throws(()=>validateBackup({...backup,version:15}),/版本不相容/);assert.throws(()=>validateBackup({...backup,lists:[{...list,documents:[]}]}),/版本/);assert.throws(()=>validateBackup({...backup,version:3,lists:[{...list,disruptions:[]}]}),/版本/);});
 test('legacy missing region needs explicit correction without changing original data',()=>{
  const legacy = {...list,trip:{...list.trip}}; delete legacy.trip.country; delete legacy.trip.direction;
  const bytes=JSON.stringify(legacy); const storage={length:1,key:()=> 'tpa_list_v1_one',getItem:()=>bytes};
@@ -119,10 +121,10 @@ test('booking references require backup v12 while older documents without one st
  const doc={id:'d1',kind:'flight',source:'manual',createdAt:'2026-11-09T00:00:00Z',updatedAt:'2026-11-09T00:00:00Z',title:'航空',flightNumber:'',from:'',to:'',startDate:'',startTime:'',startZone:'',endDate:'',endTime:'',endZone:'',address:'',contact:''};
  const old={...list,documents:[doc]};const withRef={...list,documents:[{...doc,reference:'HX7Q2P'}]};
  assert.deepEqual(validateBackup({...backup,version:11,lists:[old]}).lists,[old]);
- assert.equal(validateBackup({...backup,version:11,lists:[old]}).version,13);
+ assert.equal(validateBackup({...backup,version:11,lists:[old]}).version,14);
  assert.deepEqual(validateBackup({...backup,version:12,lists:[withRef]}).lists,[withRef]);
  assert.throws(()=>validateBackup({...backup,version:11,lists:[withRef]}),/訂位代號/);
- assert.throws(()=>validateBackup({...backup,version:14,lists:[old]}));
+ assert.throws(()=>validateBackup({...backup,version:15,lists:[old]}));
 });
 test('payment methods require backup v13 while older expenses without one still restore',()=>{
  const expense={id:'e1',title:'午餐',amount:'800',currency:'JPY',date:'',category:'food',disruptionId:'',receipt:'unknown',note:''};
@@ -131,4 +133,10 @@ test('payment methods require backup v13 while older expenses without one still 
  assert.deepEqual(validateBackup({...backup,version:13,lists:[paid]}).lists,[paid]);
  assert.throws(()=>validateBackup({...backup,version:12,lists:[paid]}),/付款方式/);
  assert.throws(()=>validateBackup({...backup,version:13,lists:[{...list,expenses:[{...expense,payment:'bitcoin'}]}]}));
+});
+test('wrap-up marks require backup v14 and reject malformed values',()=>{
+ const marked={...list,wrapUp:{reconciled:['e1'],reconcileDone:false,claimDone:true,backedUpAt:'2026-12-03T01:00:00Z'}};
+ assert.deepEqual(validateBackup({...backup,version:14,lists:[marked]}).lists,[marked]);
+ assert.throws(()=>validateBackup({...backup,version:13,lists:[marked]}),/旅後整理/);
+ for (const wrapUp of [{},{reconciled:'e1'},{reconciled:['e1','e1']},{reconciled:[],backedUpAt:'not a date'},{reconciled:[],extra:true}]) assert.throws(()=>validateBackup({...backup,version:14,lists:[{...list,wrapUp}]}));
 });

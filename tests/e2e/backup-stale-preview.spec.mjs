@@ -4,8 +4,8 @@ for (const mode of ['確認合併', '確認取代']) test(`backup preview must b
   await page.goto('/');
   await page.getByPlaceholder('例如：東京, 日本').fill('備份預覽測試');
   await page.getByRole('button',{name:/建立旅程/}).click();
-  await page.getByRole('button',{name:/^行李清單/}).click();
-  await expect(page.getByRole('heading',{name:'客製化您的清單'})).toBeVisible();
+  await page.getByRole('button',{name:'行李',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'行李清單',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'工具'}).click();
   const backup=page.locator('section[aria-label="本機資料備份"]');
   await backup.locator('summary').click();

@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 async function png(page){return Buffer.from(await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=200;canvas.height=100;const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,200,100);ctx.fillStyle='black';ctx.fillText('TEST',10,20);return canvas.toDataURL('image/png').split(',')[1];}),'base64');}
-const ledgerTab=page=>page.getByRole('button',{name:'旅遊記帳',exact:true});
-const journeyTab=page=>page.getByRole('button',{name:'我的旅程',exact:true});
+const ledgerTab=page=>page.getByRole('button',{name:'消費與申報',exact:true});
+const journeyTab=page=>page.getByRole('button',{name:'路線',exact:true});
 const daily=page=>page.getByRole('region',{name:'每日帳本'});
 async function startExpense(page,title,amount){await page.getByRole('button',{name:'記一筆'}).click();const s=page.getByRole('dialog');await s.getByLabel('名稱').fill(title);await s.getByLabel('金額',{exact:true}).fill(amount);await s.getByText('更多：備註',{exact:false}).click();return s;}
 test('receipt image persists, rejects unsupported type and can be removed',async({page})=>{

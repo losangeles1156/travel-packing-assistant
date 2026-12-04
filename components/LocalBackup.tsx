@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import { inspectLegacyBackupRequirements, listRepository, type ListBackup, type LegacyCorrections, type LegacyRequirement } from '../infrastructure/listRepository';
 
 import { removeLegacyData, clearAppStorage } from '../services/deleteLegacy';
+import { downloadListBackup, MAX_BACKUP_BYTES } from '../services/backupDownload';
 
-const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
 type Preview = { backup: ListBackup; existing: number; incoming: number; conflicts: number; expectedSnapshot: string };
 export default function LocalBackup({ flush, onRestored, onCleared }: { flush: () => Promise<void>; onRestored: () => void; onCleared: () => void }) {
   const [error, setError] = useState('');
@@ -19,17 +19,8 @@ export default function LocalBackup({ flush, onRestored, onCleared }: { flush: (
   const openManager = async (open: boolean) => { if (!open) return; try { await flush(); await refreshLists(); } catch { setError('無法讀取清單，請先處理儲存錯誤。'); } }; 
   const download = async () => {
     setBusy(true);
-    try {
-      await flush();
-      const backup = await listRepository.backup();
-      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-      if (blob.size > MAX_BACKUP_BYTES) { setError('備份超過 50 MB，無法下載可還原的備份；請先移除部分單據影像或資料。'); setMessage(''); return; }
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a'); anchor.href = url;
-      anchor.download = `travel-packing-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setError(''); setMessage(`備份已準備下載，共 ${backup.count} 份清單。`);
-    } catch { setError('無法保存或下載備份，請確認儲存及下載權限。'); }
+    try { const { count } = await downloadListBackup(flush); setError(''); setMessage(`備份已準備下載，共 ${count} 份清單。`); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : '無法保存或下載備份，請確認儲存及下載權限。'); setMessage(''); }
     finally { setBusy(false); }
   };
   const chooseFile = async (file: File | undefined) => {

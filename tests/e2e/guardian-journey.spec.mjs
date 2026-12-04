@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openCheckpoint } from './route.mjs';
 
 test('six manual checks survive rescheduling, backup and restore', async ({page}) => {
   test.setTimeout(120000);
@@ -6,7 +7,7 @@ test('six manual checks survive rescheduling, backup and restore', async ({page}
   await page.getByPlaceholder('例如：東京, 日本').fill('端到端測試');
   await page.getByLabel('出發日期').fill('2026-12-01');
   await page.getByLabel('回程日期').fill('2026-12-05');
-  await page.getByRole('button',{name:/建立旅程/}).click();
+  await page.getByRole('button',{name:/建立旅程/}).click();await openCheckpoint(page,'出發前準備');
   const cards=page.locator('section[aria-label="旅程檢查"] > div.space-y-2 > details');
   await expect(cards).toHaveCount(6);
   const fields=[

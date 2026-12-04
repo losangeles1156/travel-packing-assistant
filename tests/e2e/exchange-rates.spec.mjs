@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
-const ledgerTab=page=>page.getByRole('button',{name:'旅遊記帳',exact:true});
-const journeyTab=page=>page.getByRole('button',{name:'我的旅程',exact:true});
+const ledgerTab=page=>page.getByRole('button',{name:'消費與申報',exact:true});
+const journeyTab=page=>page.getByRole('button',{name:'路線',exact:true});
 const showOverview=page=>page.getByRole('group',{name:'帳本檢視'}).getByRole('button',{name:'旅程總覽'}).click();
 const overview=page=>page.locator('.ledger-overview');
 async function addRate(page,rate,source){const ov=overview(page);await ov.getByText('匯率估算（手動輸入）').click();await ov.getByLabel('原幣（三碼）').fill('JPY');await ov.getByLabel('每 1 原幣的匯率').fill(rate);await ov.getByLabel('匯率日期').fill('2026-11-13');await ov.getByLabel('匯率來源').fill(source);await ov.getByRole('button',{name:'儲存匯率'}).click();}

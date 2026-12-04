@@ -1,10 +1,11 @@
 import { test, expect } from '@playwright/test';
+import { openCheckpoint } from './route.mjs';
 import fs from 'node:fs/promises';
 
 test('flight and lodging records require confirmation and survive backup restore', async ({ page }) => {
   await page.goto('/');
   await page.getByPlaceholder('例如：東京, 日本').fill('測試旅程');
-  await page.getByRole('button', { name: /建立旅程/ }).click();
+  await page.getByRole('button', { name: /建立旅程/ }).click(); await openCheckpoint(page, '機場與航班');
   const area=page.getByRole('region',{name:'航班與住宿'});
   await area.getByRole('button',{name:'＋ 新增航班'}).click();
   await area.getByText('貼上訂單文字擷取草稿').click();
@@ -47,6 +48,7 @@ test('flight and lodging records require confirmation and survive backup restore
   await transport.getByRole('button',{name:'確認交通安排'}).click();
   await changes.getByText('查看需要確認的事項').click();
   await expect(changes.getByText(/確認測試機場接送原安排.*聯絡方式：測試服務商/)).toBeVisible();
+  await openCheckpoint(page, '出發前準備');
   const protection=page.getByRole('region',{name:'通訊與保險守護'});
   await protection.getByRole('button',{name:'編輯守護資料'}).click();
   await protection.getByLabel('裝置型號').fill('測試裝置');
@@ -60,6 +62,7 @@ test('flight and lodging records require confirmation and survive backup restore
   await expect(protection.getByText(/已記錄裝置不支援 eSIM/)).toBeVisible();
   await protection.getByLabel('選擇已記錄的航班變動').selectOption({index:1});
   await expect(protection.getByText(/到期時間不晚於新出發時間/)).toBeVisible();
+  await openCheckpoint(page, '機場與航班');
   await area.getByRole('button',{name:'編輯 東京測試飯店'}).click();
   await area.getByLabel('住宿地址').fill('東京測試地址');
   await area.getByRole('button',{name:'確認修改'}).click();
@@ -69,47 +72,50 @@ test('flight and lodging records require confirmation and survive backup restore
   await expect(area.getByText('東京測試地址')).toBeVisible();
   await expect(changes.getByText('航空公司測試通知',{exact:false})).toBeVisible();
   await expect(transport.getByText('測試機場接送')).toBeVisible();
-  await expect(protection.getByText('測試保險公司')).toBeVisible();
+  await openCheckpoint(page, '出發前準備');
+  await expect(protection.getByLabel('保險公司',{exact:true})).toHaveValue('測試保險公司');
   await page.getByRole('button',{name:'工具'}).click();
   const backup=page.locator('section[aria-label="本機資料備份"]');
   await backup.locator('summary').click();
   const [download]=await Promise.all([page.waitForEvent('download'),backup.getByRole('button',{name:'下載備份',exact:true}).click()]);
   const path=await download.path(); const raw=await fs.readFile(path,'utf8');
-  expect(JSON.parse(raw).version).toBe(13); expect(raw).not.toContain('SYNTHETIC_SECRET');
+  expect(JSON.parse(raw).version).toBe(14); expect(raw).not.toContain('SYNTHETIC_SECRET');
   page.once('dialog',dialog=>dialog.accept());
   await backup.getByRole('button',{name:'刪除全部本機資料'}).click();
   await expect(backup.getByText('清單與對應舊版副本已刪除',{exact:false})).toBeVisible();
   await backup.locator('input[type=file]').setInputFiles(path);
   await backup.getByRole('button',{name:'確認合併'}).click();
   await expect(backup.getByText('匯入完成。',{exact:true})).toBeVisible();
+  await openCheckpoint(page, '機場與航班');
   await expect(area.locator('article')).toHaveCount(4);
   await expect(area.getByText('東京測試地址')).toBeVisible();
   await expect(changes.getByText('航空公司測試通知',{exact:false})).toBeVisible();
   await expect(transport.getByText('測試機場接送')).toBeVisible();
-  await expect(protection.getByText('測試保險公司')).toBeVisible();
+  await openCheckpoint(page, '出發前準備');
+  await expect(protection.getByLabel('保險公司',{exact:true})).toHaveValue('測試保險公司');
 });
 
 test('flight and lodging records remain isolated between trips', async ({ page }) => {
   await page.goto('/');
   await page.getByPlaceholder('例如：東京, 日本').fill('隔離測試甲');
-  await page.getByRole('button', { name: /建立旅程/ }).click();
+  await page.getByRole('button', { name: /建立旅程/ }).click(); await openCheckpoint(page, '機場與航班');
   const area = page.getByRole('region', { name: '航班與住宿' });
   await area.getByRole('button', { name: '＋ 新增航班' }).click();
   await area.getByLabel('航空公司或航班名稱').fill('甲的航班');
   await area.getByRole('button', { name: '確認加入旅程' }).click();
   await page.getByRole('button', { name: '切換／新增旅程' }).click();
   await page.getByPlaceholder('例如：東京, 日本').fill('隔離測試乙');
-  await page.getByRole('button', { name: /建立旅程/ }).click();
+  await page.getByRole('button', { name: /建立旅程/ }).click(); await openCheckpoint(page, '機場與航班');
   await expect(area.locator('article')).toHaveCount(0);
   await area.getByRole('button', { name: '＋ 新增住宿' }).click();
   await area.getByLabel('住宿名稱').fill('乙的住宿');
   await area.getByRole('button', { name: '確認加入旅程' }).click();
   await page.getByRole('button', { name: '切換／新增旅程' }).click();
-  await page.getByRole('button', { name: /隔離測試甲/ }).click();
+  await page.getByRole('button', { name: /隔離測試甲/ }).click(); await openCheckpoint(page, '機場與航班');
   await expect(area.getByRole('heading', { name: '甲的航班' })).toBeVisible();
   await expect(area.getByText('乙的住宿')).toHaveCount(0);
   await page.getByRole('button', { name: '切換／新增旅程' }).click();
-  await page.getByRole('button', { name: /隔離測試乙/ }).click();
+  await page.getByRole('button', { name: /隔離測試乙/ }).click(); await openCheckpoint(page, '機場與航班');
   await expect(area.getByRole('heading', { name: '乙的住宿' })).toBeVisible();
   await expect(area.getByText('甲的航班')).toHaveCount(0);
 });
@@ -123,7 +129,7 @@ test('flight and lodging can be created, edited and reopened offline', async ({ 
   try {
     await page.reload();
     await page.getByPlaceholder('例如：東京, 日本').fill('離線航班測試');
-    await page.getByRole('button', { name: /建立旅程/ }).click();
+    await page.getByRole('button', { name: /建立旅程/ }).click(); await openCheckpoint(page, '機場與航班');
     const area = page.getByRole('region', { name: '航班與住宿' });
     await area.getByRole('button', { name: '＋ 新增航班' }).click();
     await area.getByLabel('航空公司或航班名稱').fill('離線測試航空');
@@ -134,7 +140,7 @@ test('flight and lodging can be created, edited and reopened offline', async ({ 
     await area.getByRole('button', { name: '編輯 離線測試住宿' }).click();
     await area.getByLabel('住宿地址').fill('離線修改地址');
     await area.getByRole('button', { name: '確認修改' }).click();
-    await page.getByRole('button', { name: /法規查詢/ }).click();
+    await page.getByRole('button', { name: '法規', exact: true }).click();
     await expect(page.getByRole('heading', { name: '法規查詢' })).toBeVisible();
     await page.reload();
     await expect(area.getByRole('heading', { name: '離線測試航空' })).toBeVisible();

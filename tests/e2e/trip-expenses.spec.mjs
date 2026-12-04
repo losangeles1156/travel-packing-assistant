@@ -1,6 +1,7 @@
 import {test,expect} from '@playwright/test';
-const ledgerTab=page=>page.getByRole('button',{name:'旅遊記帳',exact:true});
-const journeyTab=page=>page.getByRole('button',{name:'我的旅程',exact:true});
+import { openCheckpoint } from './route.mjs';
+const ledgerTab=page=>page.getByRole('button',{name:'消費與申報',exact:true});
+const journeyTab=page=>page.getByRole('button',{name:'路線',exact:true});
 const daily=page=>page.getByRole('region',{name:'每日帳本'});
 const sheet=page=>page.getByRole('dialog');
 const showOverview=page=>page.getByRole('group',{name:'帳本檢視'}).getByRole('button',{name:'旅程總覽'}).click();
@@ -39,12 +40,12 @@ test('expenses persist separately by trip and currency',async({page})=>{
 
 test('disruption-linked expense is shown in the incident context',async({page})=>{
  await createTrip(page,'事件測試');
- const docs=page.getByRole('region',{name:'航班與住宿'});await docs.getByRole('button',{name:'＋ 新增航班'}).click();await docs.getByLabel('航空公司或航班名稱').fill('航空甲');await docs.getByRole('button',{name:'確認加入旅程'}).click();
+ await openCheckpoint(page,'機場與航班');const docs=page.getByRole('region',{name:'航班與住宿'});await docs.getByRole('button',{name:'＋ 新增航班'}).click();await docs.getByLabel('航空公司或航班名稱').fill('航空甲');await docs.getByRole('button',{name:'確認加入旅程'}).click();
  const change=page.getByRole('region',{name:'旅程變動'});await change.getByRole('button',{name:'＋ 記錄航班變動'}).click();await change.getByLabel('選擇航班').selectOption({index:1});await change.getByLabel('資訊來源').fill('航空公司通知');await change.getByRole('button',{name:'確認記錄變動'}).click();
  await ledgerTab(page).click();await page.getByRole('button',{name:'記一筆'}).click();const s=sheet(page);
  await s.getByLabel('金額',{exact:true}).fill('100');await s.getByLabel('名稱').fill('延誤住宿費');await s.getByText('更多：備註',{exact:false}).click();
  await s.getByLabel('關聯航班變動（選填）').selectOption({index:1});await s.getByLabel('單據狀態').selectOption('needed');await s.getByRole('button',{name:'記下這筆'}).click();
- await journeyTab(page).click();await change.getByText('查看需要確認的事項').click();await expect(change.getByText('延誤住宿費',{exact:false})).toBeVisible();await expect(change.getByText('不代表符合保險理賠條件',{exact:false})).toBeVisible();
+ await openCheckpoint(page,'機場與航班');await change.getByText('查看需要確認的事項').click();await expect(change.getByText('延誤住宿費',{exact:false})).toBeVisible();await expect(change.getByText('不代表符合保險理賠條件',{exact:false})).toBeVisible();
 });
 
 test('expenses can be created and reopened offline',async({page,context})=>{
@@ -134,8 +135,8 @@ test('the receipt button opens the capture steps in the sheet',async({page})=>{
 
 test('ledger page without a trip points back to the journey page',async({page})=>{
  await page.goto('/');await ledgerTab(page).click();
- await expect(page.getByText('請先在「我的旅程」建立或選擇一趟旅程',{exact:false})).toBeVisible();
- await page.getByRole('button',{name:'前往我的旅程'}).click();await expect(page.getByLabel('目的地')).toBeVisible();
+ await expect(page.getByText('請先建立或選擇一趟旅程',{exact:false})).toBeVisible();
+ await page.getByRole('button',{name:'建立或選擇旅程'}).click();await expect(page.getByLabel('目的地')).toBeVisible();
 });
 
 test('daily pages total in TWD, deleting works from the sheet, and meals skip border alerts',async({page})=>{
@@ -165,7 +166,7 @@ test('daily pages total in TWD, deleting works from the sheet, and meals skip bo
  page.once('dialog',dialog=>dialog.accept());
  await daily(page).getByRole('button',{name:/^編輯 隔天門票/}).click();await sheet(page).getByRole('button',{name:'刪除 隔天門票'}).click();
  await expect(daily(page).getByText('這一頁還是空白的')).toBeVisible();
- await journeyTab(page).click();
+ await openCheckpoint(page,'旅途中');
  await expect(page.getByRole('region',{name:'旅途花費'})).toContainText('4 筆・約 NT$1,638');
 });
 

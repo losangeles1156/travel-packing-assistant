@@ -126,7 +126,8 @@ function CarryHome({ expenses, items, rates }: { expenses: Expense[]; items: Cro
   </section>;
 }
 
-export default function LedgerOverview({ expenses, items, rates, trip, today, defaultDestination, onItemsChange, onRatesChange }: {
+export default function LedgerOverview({ currencyCheck, expenses, items, rates, trip, today, defaultDestination, onItemsChange, onRatesChange }: {
+  currencyCheck?: React.ReactNode;
   expenses: Expense[];
   items: CrossBorderItem[];
   rates: ExchangeRate[];
@@ -137,6 +138,7 @@ export default function LedgerOverview({ expenses, items, rates, trip, today, de
   onRatesChange: (rates: ExchangeRate[]) => void;
 }) {
   return <div className="ledger-overview">
+    {currencyCheck}
     {expenses.length ? <>
       <TotalCard expenses={expenses} rates={rates} trip={trip} />
       <DailySpend expenses={expenses} rates={rates} trip={trip} today={today} />

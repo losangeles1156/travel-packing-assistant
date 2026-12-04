@@ -7,6 +7,9 @@ import LocalExtraction from './LocalExtraction';
 import { classifyReturnItems } from '../domain/returnItems';
 import { scheduleReminders } from '../domain/reminders';
 import { officialSources, sourceReviewState } from '../domain/sources';
+import type { CheckStatus } from '../domain/checkpoints';
+import Icon, { type IconName } from './route/Icon';
+import { StatusMark } from './route/RouteMarks';
 
 type Field = { key: string; label: string; hint?: string };
 const sections: { id: GateId; title: string; fields: Field[] }[] = [
@@ -18,7 +21,7 @@ const sections: { id: GateId; title: string; fields: Field[] }[] = [
   {id:'G6',title:'旅後回顧',fields:[{key:'feedback',label:'自願回饋'}]},
 ];
 const statusLabels: Record<TaskStatus,string> = {todo:'未處理',in_progress:'處理中',done:'完成',snoozed:'暫緩',skipped:'略過'};
-const gateIcons: Record<GateId,string> = {G1:'fa-passport',G2:'fa-signal',G3:'fa-suitcase-rolling',G4:'fa-plane-departure',G5:'fa-box-open',G6:'fa-heart'};
+const gateIcons: Record<GateId,IconName> = {G1:'passport',G2:'network',G3:'luggage',G4:'plane',G5:'shield',G6:'home'};
 function Card({ section, state, onChange, suggestions }: {suggestions:Record<string,string>;key?: string;section:typeof sections[number];state:GuardianState;onChange:(next:GuardianState)=>void}) {
   const savedDraft = state.drafts?.[section.id];
   const draft = savedDraft?.values ?? Object.fromEntries(section.fields.map(f => [f.key,String(state.inputs[f.key]?.value ?? '')]));
@@ -28,6 +31,8 @@ function Card({ section, state, onChange, suggestions }: {suggestions:Record<str
   const [notice, setNotice] = useState('');
   const task: GuardianTask = state.tasks[section.id] ?? {status:'todo',needsReview:false,note:'',applicability:'unknown'};
   const [finding] = evaluateGate(section.id,state.inputs,initialRules,new Date(),task.applicability ?? 'unknown');
+  const rowStatus: CheckStatus = finding.applicability === 'not_applicable' || task.status === 'skipped' ? 'na' : task.status === 'done' && !task.needsReview ? 'ready' : 'attention';
+  const rowLabel = rowStatus === 'ready' ? '完成' : rowStatus === 'na' ? (task.status === 'skipped' ? '略過' : '不適用') : task.needsReview ? '待複核' : statusLabels[task.status];
   const missingLabels = section.fields.filter(field => finding.missingFields.includes(field.key)).map(field => field.label);
   const connectivity = section.id === 'G2' ? evaluateConnectivity(state.inputs) : null;
   const returnCheck = section.id === 'G5' ? classifyReturnItems(state.inputs) : null;
@@ -45,7 +50,7 @@ function Card({ section, state, onChange, suggestions }: {suggestions:Record<str
     onChange(reviewed ? recordGateReview(next,section.id,new Date()) : next);
     setNotice(reviewed ? '已記錄重新檢視；這不代表官方已確認。' : '已記錄處理狀態；待複核事項需另行重新檢視。');
   };
-  return <details className="guardian-card"><summary className="guardian-card-summary cursor-pointer font-bold"><span className="guardian-card-icon"><i className={`fa-solid ${gateIcons[section.id]}`} aria-hidden="true"></i></span><span className="guardian-card-copy"><strong>{section.title}</strong><span>{statusLabels[task.status]} · {finding.evidenceState==='missing' ? '缺資料' : '待確認'} · {finding.applicability === 'applicable' ? '適用' : finding.applicability === 'not_applicable' ? '不適用' : '適用性未判定'}{task.needsReview ? ' · 輸入變更待複核' : ''}</span></span><i className="fa-solid fa-chevron-down guardian-chevron" aria-hidden="true"></i></summary>
+  return <details className="guardian-card"><summary className="guardian-card-summary cursor-pointer font-bold"><span className="guardian-card-num">{section.id}</span><span className="guardian-card-icon"><Icon name={gateIcons[section.id]} size={24} /></span><span className="guardian-card-copy"><strong>{section.title}</strong><span>{statusLabels[task.status]} · {finding.evidenceState==='missing' ? '缺資料' : '待確認'} · {finding.applicability === 'applicable' ? '適用' : finding.applicability === 'not_applicable' ? '不適用' : '適用性未判定'}{task.needsReview ? ' · 輸入變更待複核' : ''}</span></span><span className="guardian-card-status" data-status={rowStatus}><StatusMark status={rowStatus} size={13} />{rowLabel}</span><i className="fa-solid fa-chevron-down guardian-chevron" aria-hidden="true"></i></summary>
     <div className="mt-3 space-y-3 text-sm"><p>{finding.impact}</p>{missingLabels.length > 0 && <p>缺少資料：{missingLabels.join('、')}</p>}<p>下一步：{finding.actions[0]}</p>{connectivity && <ul className="list-disc pl-5">{connectivity.actions.map(action=><li key={action}>{action}</li>)}</ul>}{returnCheck && <div><p>可能需要查證的分類：{returnCheck.categories.length ? returnCheck.categories.map(c=>c.label).join('、') : '尚無法從已記錄文字分類'}</p><p>{returnCheck.action}</p>{!returnCheck.destinationKnown && <p>入境地尚未記錄，無法提供適用於目的地的確認入口。</p>}</div>}<p>依據：尚未核實符合個人條件的規定。填寫及完成狀態不代表符合規定。</p>{finding.sourceRefs.length > 0 && <details className="guardian-sources"><summary>查看官方參考入口</summary><p>其他地區請查當地主管機關；開啟可能需要網路：</p><ul className="list-disc pl-5">{officialSources.filter(source=>finding.sourceRefs.includes(source.id)).map(source=><li key={source.id}><a className="underline text-blue-700" href={source.url} target="_blank" rel="noopener noreferrer">{source.label}</a>（{source.scope}；入口查閱 {source.checkedOn}；{sourceReviewState(source,new Date()) === 'review_due' ? '入口待重新查閱' : sourceReviewState(source,new Date()) === 'unknown' ? '入口時間待確認' : '僅查閱入口'}）</li>)}</ul><p>查閱日期不代表規定現仍有效，亦不代表已核對個人條件；請以官方最新資訊為準。</p></details>}<p>資料記錄時間（裝置時區）：{lastConfirmed ? new Date(lastConfirmed).toLocaleString() : '尚未記錄'}</p>
       {sourceNotice && <p>{sourceNotice}</p>}
       {Object.keys(available).length > 0 && <button type="button" onClick={()=>changeDraft({...draft,...available},note)}>帶入旅程資料到空白欄位</button>}
@@ -74,5 +79,5 @@ export default function GuardianPanel({ suggestions, state, onChange, onConfigur
       nextLabel = upcoming.length ? `${upcoming[0].date}：${upcoming[0].title}` : '目前沒有可排程的提醒；仍請自行查證旅程資料。';
     } catch { nextLabel = '無法判定提醒時點，請確認日期與時區。'; }
   }
-  return <section className="guardian-section max-w-4xl mx-auto mb-6" aria-label="旅程檢查"><div className="guardian-heading"><div><h2>旅程準備</h2><p>一步一步，準備好重要的事。</p></div><span>{pending.length} 項需要留意</span></div><div className="guardian-next"><span className="guardian-next-icon"><i className="fa-regular fa-calendar" aria-hidden="true"></i></span><div><p className="guardian-next-label">接下來</p><p>{nextLabel}</p>{!state.cancelled && (!trip.departureTimezone || !trip.returnTimezone) && <button className="timezone-action" type="button" onClick={onConfigureTimezone}>設定時區</button>}</div></div><p className="guardian-explainer">展開項目記錄你的準備進度；完成僅代表你的處理紀錄，規定仍需自行查證。</p><LocalExtraction state={state} onChange={onChange} /><div className="space-y-2">{sections.map(section=><Card suggestions={suggestions} key={section.id} section={section} state={state} onChange={onChange} />)}</div><details className="trip-cancel"><summary>旅程狀態：{state.cancelled ? '已取消' : '進行中'}</summary><p>取消後不再匯出新提醒；已匯入外部日曆的提醒需自行刪除。</p><button type="button" className="border rounded p-2 mt-2" onClick={() => { if (window.confirm(state.cancelled ? '恢復旅程並將已有檢查標記待複核？' : '標記旅程已取消？已匯出的日曆不會自動刪除。')) onChange(setTripCancelled(state,!state.cancelled)); }}>{state.cancelled ? '恢復旅程' : '取消旅程'}</button></details></section>;
+  return <section className="guardian-section max-w-4xl mx-auto mb-6" aria-label="旅程檢查"><div className="guardian-heading"><div><h2>旅程準備</h2><p>一步一步，準備好重要的事。</p></div><span>{pending.length} 項需要留意</span></div><div className="guardian-next"><span className="guardian-next-icon"><Icon name="calendar" size={24} /></span><div><p className="guardian-next-label">接下來</p><p>{nextLabel}</p>{!state.cancelled && (!trip.departureTimezone || !trip.returnTimezone) && <button className="timezone-action" type="button" onClick={onConfigureTimezone}>設定時區</button>}</div></div><p className="guardian-explainer">展開項目記錄你的準備進度；完成僅代表你的處理紀錄，規定仍需自行查證。</p><LocalExtraction state={state} onChange={onChange} /><div className="space-y-2">{sections.map(section=><Card suggestions={suggestions} key={section.id} section={section} state={state} onChange={onChange} />)}</div><details className="trip-cancel"><summary>旅程狀態：{state.cancelled ? '已取消' : '進行中'}</summary><p>取消後不再匯出新提醒；已匯入外部日曆的提醒需自行刪除。</p><button type="button" className="border rounded p-2 mt-2" onClick={() => { if (window.confirm(state.cancelled ? '恢復旅程並將已有檢查標記待複核？' : '標記旅程已取消？已匯出的日曆不會自動刪除。')) onChange(setTripCancelled(state,!state.cancelled)); }}>{state.cancelled ? '恢復旅程' : '取消旅程'}</button></details></section>;
 }

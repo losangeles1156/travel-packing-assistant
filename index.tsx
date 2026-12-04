@@ -1,5 +1,12 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+// Open-source fonts (SIL OFL) served from the app itself, sliced by character range so only used glyphs download.
+import '@fontsource/noto-sans-tc/400.css';
+import '@fontsource/noto-sans-tc/500.css';
+import '@fontsource/noto-sans-tc/700.css';
+import '@fontsource/noto-serif-tc/600.css';
+import '@fontsource/noto-serif-tc/700.css';
+import '@fontsource-variable/inter';
 import './app.css';
 import App from './App';
 import StorageGate from './components/StorageGate';

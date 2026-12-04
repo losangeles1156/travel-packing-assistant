@@ -29,9 +29,14 @@ export default defineConfig({
     },
     workbox: {
       globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,ttf}'],
-      globIgnores: ['api/mobile-update.*'],
+      // CJK fonts come in hundreds of slices; cache each slice when a page first uses it instead of at install.
+      globIgnores: ['api/mobile-update.*', '**/noto-sans-tc-*', '**/noto-serif-tc-*', '**/inter-*'],
       navigateFallbackDenylist: [/^\/api\//],
-      runtimeCaching: [],
+      runtimeCaching: [{
+        urlPattern: ({ url }) => /\/(noto-sans-tc|noto-serif-tc|inter)-[^/]*\.woff2?$/.test(url.pathname),
+        handler: 'CacheFirst',
+        options: { cacheName: 'fonts', expiration: { maxEntries: 600 } },
+      }],
     },
   })],
   resolve: { alias: { '@': path.resolve(__dirname, '.') } },

@@ -27,13 +27,25 @@ import { useCollabSession } from '../hooks/useCollabSession';
 import { CLOUD_FEATURES_ENABLED } from '../services/featureFlags';
 import { listRepository } from '../infrastructure/listRepository';
 import GuardianPanel from './GuardianPanel';
-import JourneyOverview from './JourneyOverview';
+import RouteHome from './route/RouteHome';
+import CheckpointView from './route/CheckpointView';
+import SituationHelp from './route/SituationHelp';
+import { buildCheckpoints, type CheckpointId, type JourneyArea } from '../domain/checkpoints';
 import LedgerShortcut from './LedgerShortcut';
 import type { LedgerContext } from './LedgerTab';
 import EmergencyCard from './EmergencyCard';
 import type { ReceiptRequest } from '../domain/receiptText';
-import { migrateExpenseItems, needsBorderReview, type CrossBorderItem, type Expense, type ExchangeRate } from '../domain/expenses';
-import PackingItemIcon from './PackingItemIcon';
+import { localToday, migrateExpenseItems, needsBorderReview, tripDay, type CrossBorderItem, type Expense, type ExchangeRate } from '../domain/expenses';
+import { emptyWrapUp, tripPhase, type WrapUp } from '../domain/wrapUp';
+import { countryCurrency, reversedRates, suspectedCurrencyFixes } from '../domain/currencyCheck';
+import { loadConfirmedCurrencies } from '../services/currencyReview';
+import { downloadListBackup } from '../services/backupDownload';
+import TripWrapUp from './wrapup/TripWrapUp';
+import ReturnDayCard from './wrapup/ReturnDayCard';
+import PackingOverview, { PackingCategories, categoryIcons, placeOf } from './packing/PackingOverview';
+import Icon from './route/Icon';
+import { StatusMark } from './route/RouteMarks';
+import type { CheckStatus } from '../domain/checkpoints';
 import TripDocuments from './TripDocuments';
 import TripDisruptions from './TripDisruptions';
 import TransportPlans from './TransportPlans';
@@ -45,10 +57,50 @@ import type { TravelProtection } from '../domain/travelProtection';
 import { emptyGuardian, initialRules, markChangedRules, markDocumentChanges, markScheduleChanges, type GuardianState } from '../domain/guardian';
 import { isValidTimeZone } from '../domain/timezone';
 
-type Props = { registerFlush: (flush: (() => Promise<void>) | null) => void; onStorageError: (message: string) => void; expenses: Expense[]; crossBorderItems: CrossBorderItem[]; exchangeRates: ExchangeRate[]; onShoppingChange: (expenses: Expense[], items: CrossBorderItem[]) => void; onRatesChange: (rates: ExchangeRate[]) => void; onCountryChange: (country: string) => void; onNavigateToShopping?: () => void; receiptRequest?: ReceiptRequest | null; onLedgerContext?: (context: LedgerContext) => void; bookingRequest?: ReceiptRequest | null; onBookingRequestHandled?: () => void };
-const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses, crossBorderItems, exchangeRates, onShoppingChange, onRatesChange, onCountryChange, onNavigateToShopping, receiptRequest, onLedgerContext, bookingRequest, onBookingRequestHandled }) => {
+type Props = { registerFlush: (flush: (() => Promise<void>) | null) => void; onStorageError: (message: string) => void; expenses: Expense[]; crossBorderItems: CrossBorderItem[]; exchangeRates: ExchangeRate[]; onShoppingChange: (expenses: Expense[], items: CrossBorderItem[]) => void; onRatesChange: (rates: ExchangeRate[]) => void; onCountryChange: (country: string) => void; onNavigateToShopping?: (view?: 'daily' | 'overview') => void; receiptRequest?: ReceiptRequest | null; onLedgerContext?: (context: LedgerContext) => void; bookingRequest?: ReceiptRequest | null; onBookingRequestHandled?: () => void; journeyRequest?: { view: 'route' | 'packing'; id: number; checkpoint?: string } | null; onJourneyView?: (view: 'route' | 'packing') => void; onOpenRegulations?: (query: string) => void };
+const checkpointFromHash = (): CheckpointId | null => {
+  const match = /^#cp-(prep|airport|arrival|trip|customs|home)$/.exec(typeof window === 'undefined' ? '' : window.location.hash);
+  return match ? match[1] as CheckpointId : null;
+};
+const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses, crossBorderItems, exchangeRates, onShoppingChange, onRatesChange, onCountryChange, onNavigateToShopping, receiptRequest, onLedgerContext, bookingRequest, onBookingRequestHandled, journeyRequest, onJourneyView, onOpenRegulations }) => {
   const [step, setStep] = useState<number>(0); // 0: Input, 1: Customize, 2: Result
   const [journeySection, setJourneySection] = useState<'overview' | 'packing'>('overview');
+  // The open checkpoint lives in the URL hash, so a reload keeps it and the phone's back button returns to the route.
+  const [checkpointId, setCheckpointIdState] = useState<CheckpointId | null>(checkpointFromHash);
+  useEffect(() => {
+    const onPop = () => setCheckpointIdState(checkpointFromHash());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  const setCheckpointId = (id: CheckpointId | null) => {
+    setCheckpointIdState(id);
+    const hash = id ? `#cp-${id}` : '';
+    if (window.location.hash === hash) return;
+    // Opening from the route pushes one entry, so the phone's back button closes it; every other change replaces in place.
+    const opened = !!(window.history.state as { cp?: string } | null)?.cp;
+    const url = id ? hash : window.location.pathname + window.location.search;
+    if (id && !opened) window.history.pushState({ cp: id }, '', url); else window.history.replaceState(id ? { cp: id } : null, '', url);
+  };
+  const [pendingScroll, setPendingScroll] = useState<JourneyArea | null>(null);
+  useEffect(() => {
+    if (!pendingScroll) return;
+    if (pendingScroll === 'settings' && tripSettingsRef.current) tripSettingsRef.current.open = true;
+    const area = pendingScroll;
+    // One frame later, so the section wins over the checkpoint heading's own focus.
+    requestAnimationFrame(() => {
+      const target = area === 'settings' ? tripSettingsRef.current : document.getElementById(`journey-${area}`);
+      target?.scrollIntoView({ block: 'start' });
+      (target as HTMLElement | null)?.focus?.({ preventScroll: true });
+    });
+    setPendingScroll(null);
+  }, [pendingScroll, checkpointId]);
+  useEffect(() => {
+    if (!journeyRequest) return;
+    if (journeyRequest.view === 'packing') { setJourneySection('packing'); }
+    else { setJourneySection('overview'); setCheckpointId((journeyRequest.checkpoint as CheckpointId | undefined) ?? null); setStep(current => current === 2 ? 1 : current); }
+    window.scrollTo({ top: 0 });
+  }, [journeyRequest?.id]);
+  useEffect(() => { onJourneyView?.(step === 2 || journeySection === 'packing' ? 'packing' : 'route'); }, [journeySection, step]);
   const [documentImport, setDocumentImport] = useState<ReceiptRequest | null>(null);
   const [disruptionOpenRequest, setDisruptionOpenRequest] = useState(0);
   const [startError, setStartError] = useState<{field:'destination'|'start'|'end'; message:string} | null>(null);
@@ -121,6 +173,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
   const [transportPlans, setTransportPlans] = useState<TransportPlan[]>([]);
   const [travelProtection, setTravelProtection] = useState<TravelProtection|undefined>(undefined);
   const [luggageWeights, setLuggageWeights] = useState<ListSnapshot['luggageWeights']>(undefined);
+  const [wrapUp, setWrapUp] = useState<WrapUp | undefined>(undefined);
 
   // LIFTED STATE: Progress tracking (Tasks & Packing)
   // This ensures state is preserved when user hits "Back" from ResultView
@@ -252,6 +305,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
     onShoppingChange([],[]);
     onRatesChange([]);
     setLuggageWeights(undefined);
+    setWrapUp(undefined);
     setTasks(nextTasks);
     setPackedItemIds(new Set());
     setCustomRuleDefs([]);
@@ -297,6 +351,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
     setActiveListId(null);
     setStep(0);
     setJourneySection('overview');
+    setCheckpointId(null);
     setDestination('');
     setTripCountry('JP');
     setTripDirection('OUTBOUND');
@@ -315,6 +370,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
     onShoppingChange([],[]);
     onRatesChange([]);
     setLuggageWeights(undefined);
+    setWrapUp(undefined);
     setTasks(PRE_FLIGHT_TASKS);
     setPackedItemIds(new Set());
     setActiveCategory('ALL');
@@ -360,6 +416,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
     onRatesChange(snapshot.exchangeRates ?? []);
     onCountryChange(snapshot.trip.country || 'JP');
     setLuggageWeights(snapshot.luggageWeights);
+    setWrapUp(snapshot.wrapUp);
     setTasks(snapshot.tasks);
     setPackedItemIds(new Set(snapshot.packedItemIds));
     setCustomRuleDefs(snapshot.customRules);
@@ -402,6 +459,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
       exchangeRates,
       ...(travelProtection ? {travelProtection} : {}),
       ...(luggageWeights ? {luggageWeights} : {}),
+      ...(wrapUp ? {wrapUp} : {}),
     };
   };
 
@@ -454,6 +512,8 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
     if (!bookingRequest || !activeListId || step === 0) return;
     setStep(1);
     setJourneySection('overview');
+    setCheckpointId('airport');
+    setPendingScroll('documents');
     setDocumentImport(bookingRequest);
     onBookingRequestHandled?.();
   }, [bookingRequest, activeListId, step]);
@@ -527,7 +587,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
       void flushRef.current().then(async () => setListIndex(toIndex(await listRepository.getAll()))).catch(() => undefined);
     }, 500);
     return () => { if (saveTimerRef.current !== null) { window.clearTimeout(saveTimerRef.current); saveTimerRef.current = null; } };
-  }, [activeListId, activeCategory, customRuleDefs, dates.end, dates.start, destination, tripCountry, tripDirection, duration, items, packedItemIds, sortBy, step, tasks, guardian, documents, disruptions, transportPlans, travelProtection, expenses, crossBorderItems, exchangeRates, luggageWeights, departureTimezone, returnTimezone]);
+  }, [activeListId, activeCategory, customRuleDefs, dates.end, dates.start, destination, tripCountry, tripDirection, duration, items, packedItemIds, sortBy, step, tasks, guardian, documents, disruptions, transportPlans, travelProtection, expenses, crossBorderItems, exchangeRates, luggageWeights, wrapUp, departureTimezone, returnTimezone]);
 
   const currentSnapshotForCollab = useMemo(() => {
     if (!activeListId) return null;
@@ -1021,7 +1081,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
                   <div className="flex-1 min-w-0">
                     <div className="font-bold text-slate-800 truncate">{entry.destination}</div>
                     <div className="text-xs text-slate-500 mt-0.5">
-                      {entry.startDate} → {entry.endDate} • {entry.duration} 天
+                      {entry.startDate} → {entry.endDate} • {entry.duration} 天{entry.endDate && entry.endDate < localToday() ? ' • 已結束' : ''}
                     </div>
                   </div>
                   <div className="text-slate-300">
@@ -1240,29 +1300,35 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
   const flights = documents.filter(doc => doc.kind === 'flight');
   const stays = documents.filter(doc => doc.kind === 'lodging');
   const onlyFlight = flights.length === 1 ? flights[0] : undefined;
+  const today = localToday();
+  const phase = tripPhase(today, dates);
+  const dayOfTrip = tripDay(today, dates);
+  const currencyIssues = suspectedCurrencyFixes(expenses, dates, countryCurrency[tripCountry], loadConfirmedCurrencies(activeListId)).length + reversedRates(expenses, exchangeRates).length;
+  const checkpoints = buildCheckpoints({ today, trip: dates, documents, disruptions, transportPlans, protection: travelProtection, weights: luggageWeights, idChecked: guardian.tasks.G1?.status === 'done', expenses, items: crossBorderItems, rates: exchangeRates, wrapUp: wrapUp ?? emptyWrapUp(), currencyIssues });
+  const areaCheckpoint: Record<JourneyArea, CheckpointId | null> = { documents: 'airport', transport: 'airport', disruptions: 'airport', protection: 'prep', checks: 'prep', settings: 'prep', emergency: 'arrival', packing: null };
+  const openArea = (area: JourneyArea) => {
+    if (area === 'packing') { setJourneySection('packing'); window.scrollTo({ top: 0 }); return; }
+    if (area === 'disruptions') setDisruptionOpenRequest(value => value + 1);
+    setCheckpointId(areaCheckpoint[area]);
+    setPendingScroll(area);
+  };
+  const openCheckpoint = (id: CheckpointId) => { setCheckpointId(id); setPendingScroll(null); };
+  const setIntent = (itemId: string, intent: CrossBorderItem['intent']) => onShoppingChange(expenses, crossBorderItems.map(item => item.id === itemId ? { ...item, intent } : item));
+  const checkpointIndex = checkpoints.findIndex(cp => cp.id === checkpointId);
+  const openedCheckpoint = checkpointIndex >= 0 ? checkpoints[checkpointIndex] : null;
+  const details: Record<CheckpointId, React.ReactNode> = {
+    prep: <>
+      <div id="journey-protection" tabIndex={-1}><TravelProtectionPanel key={`protection-${activeListId ?? 'new'}`} value={travelProtection} disruptions={disruptions} onChange={next=>{setTravelProtection(next);setGuardian(prev=>prev.tasks.G2 ? {...prev,tasks:{...prev.tasks,G2:{...prev.tasks.G2,needsReview:true}}} : prev);}} /></div>
+      <div id="journey-checks" tabIndex={-1}><GuardianPanel suggestions={{
+        destination,
+        device: travelProtection?.device || '',
+        compatibility: travelProtection ? ({supported:'支援',unsupported:'不支援',unknown:'待確認'})[travelProtection.compatibility] : '',
+        networkNeed: travelProtection?.need || '',
+        flightTime: [onlyFlight?.startDate,onlyFlight?.startTime].filter(Boolean).join(' '),
+        flightTimezone: onlyFlight?.startZone || '',
+        lodgingContact: stays.length === 1 ? stays[0].contact : ''
 
-  return (
-    <div className="journey-workspace max-w-4xl mx-auto pb-36 md:pb-24">
-      <div className="journey-ticket">
-        <div className="journey-ticket-top"><span>我的旅程</span><span><i className="fa-solid fa-plane" aria-hidden="true"></i> {duration} 天</span></div>
-        <h2>{destination || '我的旅程'}</h2>
-        <p>{dates.start || '日期待定'} <span aria-hidden="true">→</span> {dates.end || '日期待定'}</p>
-        <div className="journey-ticket-bottom"><span>出發前的準備，都在這裡。</span><i className="fa-regular fa-sun" aria-hidden="true"></i></div>
-      </div>
-      <div className="journey-nav" aria-label="旅程準備內容">
-        <button type="button" aria-pressed={journeySection === 'overview'} onClick={() => setJourneySection('overview')}><i className="fa-regular fa-compass" aria-hidden="true"></i> 旅程守護</button>
-        <button type="button" aria-pressed={journeySection === 'packing'} onClick={() => setJourneySection('packing')}><i className="fa-solid fa-suitcase-rolling" aria-hidden="true"></i> 行李清單 <span>{selectedItems.length}</span></button>
-      </div>
-      <div className="journey-meta"><p role="status" aria-live="polite" className="save-indicator">{saveStatus === 'saving' ? '正在儲存至本機…' : saveStatus === 'error' ? '本機儲存失敗，請保留此頁。' : '已儲存至本機'}</p><button type="button" onClick={() => void resetToNewTrip()}>切換／新增旅程</button></div>
-      <div hidden={journeySection !== 'overview'}>
-      <JourneyOverview borderReviewCount={crossBorderItems.filter(needsBorderReview).length} weights={luggageWeights} documents={documents} protection={travelProtection} onNavigate={area => {
-        if (area === 'shopping' || area === 'expenses') { onNavigateToShopping?.(); return; }
-        if (area === 'packing') { setJourneySection('packing'); handleFinish(); window.scrollTo({top:0}); return; }
-        if (area === 'disruptions') setDisruptionOpenRequest(value => value + 1);
-        const target = document.getElementById(`journey-${area}`);
-        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        target?.focus({ preventScroll: true });
-      }} />
+      }} key={`guardian-${activeListId ?? 'new'}`} state={guardian} onChange={setGuardian} onConfigureTimezone={() => openArea('settings')} trip={{id:activeListId ?? '',start:dates.start,end:dates.end,departureTimezone,returnTimezone}} /></div>
       <details ref={tripSettingsRef} className="trip-settings mb-6"><summary className="cursor-pointer font-bold">變更旅程日期與時區</summary>
         <p className="text-sm mt-2">按「更新日期與時區」後才會儲存，相關檢查會標記待複核；行李數量不自動調整，已匯出的日曆也不會自動更新。</p>
         <div className="flex flex-wrap gap-3 mt-2"><label>出發日期<input className="block border rounded p-2" type="date" value={dateDraft.start} onChange={e=>setDateDraft({...dateDraft,start:e.target.value})} /></label><label>回程日期<input className="block border rounded p-2" type="date" value={dateDraft.end} onChange={e=>setDateDraft({...dateDraft,end:e.target.value})} /></label></div>
@@ -1282,37 +1348,51 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
           setDateNotice('已更新日期與時區；如曾匯出日曆，請自行更新外部日曆。');
         }}>更新日期與時區</button>{dateNotice && <p role="status" className="text-sm mt-2">{dateNotice}</p>}
       </details>
-      <div id="journey-emergency" tabIndex={-1}><EmergencyCard country={tripCountry} destination={destination} documents={documents} protection={travelProtection} onEdit={area => { const target = document.getElementById(`journey-${area}`); target?.scrollIntoView({behavior:'smooth',block:'start'}); target?.focus({preventScroll:true}); }} /></div>
+    </>,
+    airport: <>
       <div id="journey-documents" tabIndex={-1}><TripDocuments key={`documents-${activeListId ?? 'new'}`} importRequest={documentImport} documents={documents} onChange={(next,kind)=>{setDocuments(next);setGuardian(prev=>markDocumentChanges(prev,kind));}} /></div>
-      <div id="journey-disruptions" tabIndex={-1}><TripDisruptions key={`disruptions-${activeListId ?? 'new'}`} documents={documents} disruptions={disruptions} transportPlans={transportPlans} protection={travelProtection} expenses={expenses} onNavigate={area => { if (area === 'expenses') { onNavigateToShopping?.(); return; } const target = document.getElementById(`journey-${area}`); target?.scrollIntoView({behavior:'smooth',block:'start'}); target?.focus({preventScroll:true}); }} openRequest={disruptionOpenRequest} onChange={next=>{setDisruptions(next);setGuardian(prev=>markDocumentChanges(prev,'flight'));}} /></div>
       <div id="journey-transport" tabIndex={-1}><TransportPlans key={`transport-${activeListId ?? 'new'}`} documents={documents} plans={transportPlans} onChange={next=>{setTransportPlans(next);setGuardian(prev=>markDocumentChanges(prev,'flight'));}} /></div>
-      <div id="journey-protection" tabIndex={-1}><TravelProtectionPanel key={`protection-${activeListId ?? 'new'}`} value={travelProtection} disruptions={disruptions} onChange={next=>{setTravelProtection(next);setGuardian(prev=>prev.tasks.G2 ? {...prev,tasks:{...prev.tasks,G2:{...prev.tasks.G2,needsReview:true}}} : prev);}} /></div>
+      <div id="journey-disruptions" tabIndex={-1}><TripDisruptions key={`disruptions-${activeListId ?? 'new'}`} documents={documents} disruptions={disruptions} transportPlans={transportPlans} protection={travelProtection} expenses={expenses} onNavigate={area => { if (area === 'expenses') { onNavigateToShopping?.(); return; } openArea(area as JourneyArea); }} openRequest={disruptionOpenRequest} onChange={next=>{setDisruptions(next);setGuardian(prev=>markDocumentChanges(prev,'flight'));}} /></div>
+    </>,
+    arrival: <>
+      <div id="journey-emergency" tabIndex={-1}><EmergencyCard country={tripCountry} destination={destination} documents={documents} protection={travelProtection} onEdit={area => openArea(area as JourneyArea)} /></div>
+    </>,
+    trip: <>
       <LedgerShortcut expenses={expenses} rates={exchangeRates} onOpen={() => onNavigateToShopping?.()} />
-      <div id="journey-checks" tabIndex={-1}><GuardianPanel suggestions={{
-        destination,
-        device: travelProtection?.device || '',
-        compatibility: travelProtection ? ({supported:'支援',unsupported:'不支援',unknown:'待確認'})[travelProtection.compatibility] : '',
-        networkNeed: travelProtection?.need || '',
-        flightTime: [onlyFlight?.startDate,onlyFlight?.startTime].filter(Boolean).join(' '),
-        flightTimezone: onlyFlight?.startZone || '',
-        lodgingContact: stays.length === 1 ? stays[0].contact : ''
+      <SituationHelp onNavigate={openArea} />
+    </>,
+    customs: phase === 'return_day' ? <ReturnDayCard trip={dates} today={today} documents={documents} expenses={expenses} onOpenLedger={view => onNavigateToShopping?.(view)} onOpenDocuments={() => openArea('documents')} /> : null,
+    home: phase === 'after' ? <TripWrapUp currencyIssues={currencyIssues} trip={dates} expenses={expenses} items={crossBorderItems} rates={exchangeRates} disruptions={disruptions} wrapUp={wrapUp ?? emptyWrapUp()} onChange={setWrapUp}
+      onOpenLedger={view => onNavigateToShopping?.(view)} onOpenDisruptions={() => openArea('disruptions')} onNewTrip={() => void resetToNewTrip()}
+      onBackup={async () => { await downloadListBackup(flushCurrent); setWrapUp(previous => ({ ...(previous ?? emptyWrapUp()), backedUpAt: new Date().toISOString() })); }} /> : null,
+  };
+  const related: Partial<Record<CheckpointId, { label: string; run: () => void }[]>> = {
+    prep: [{ label: '打開行李清單', run: () => openArea('packing') }, { label: '查行李相關法規', run: () => onOpenRegulations?.('') }],
+    airport: [{ label: '查手提與託運規定', run: () => onOpenRegulations?.('') }],
+    trip: [{ label: '打開消費與申報', run: () => onNavigateToShopping?.('daily') }],
+    customs: [{ label: '查肉品檢疫規定', run: () => onOpenRegulations?.('肉類與加工食品') }, { label: '查蔬果檢疫規定', run: () => onOpenRegulations?.('水果、植物與種子') }, { label: '看申報門檻與購物', run: () => onNavigateToShopping?.('daily') }],
+  };
+  const notes: Partial<Record<CheckpointId, React.ReactNode>> = {
+    customs: <>依臺北關公告整理（2026-11-25 查閱），以官方最新規定為準。</>,
+  };
 
-      }} key={`guardian-${activeListId ?? 'new'}`} state={guardian} onChange={setGuardian} onConfigureTimezone={() => { if (tripSettingsRef.current) { tripSettingsRef.current.open = true; tripSettingsRef.current.scrollIntoView({behavior:'smooth',block:'start'}); tripSettingsRef.current.querySelector('select')?.focus({preventScroll:true}); } }} trip={{id:activeListId ?? '',start:dates.start,end:dates.end,departureTimezone,returnTimezone}} /></div>
-      <button type="button" className="to-packing" onClick={() => { setJourneySection('packing'); window.scrollTo({top:0,behavior:'smooth'}); }}>接著準備行李 <i className="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+  return (
+    <div className="journey-workspace max-w-4xl mx-auto pb-36 md:pb-24">
+      <div className="journey-meta"><p role="status" aria-live="polite" className="save-indicator">{saveStatus === 'saving' ? '正在儲存至本機…' : saveStatus === 'error' ? '本機儲存失敗，請保留此頁。' : '已儲存至本機'}</p><button type="button" onClick={() => void resetToNewTrip()}>切換／新增旅程</button></div>
+      <div hidden={journeySection !== 'overview'}>
+      {openedCheckpoint
+        ? <CheckpointView checkpoint={openedCheckpoint} prev={checkpoints[checkpointIndex - 1]} next={checkpoints[checkpointIndex + 1]} today={today} note={notes[openedCheckpoint.id]} related={related[openedCheckpoint.id]}
+            onBack={() => { setCheckpointId(null); window.scrollTo({ top: 0 }); }} onOpen={openCheckpoint} onIntent={setIntent}
+            onAction={action => action.kind === 'ledger' ? onNavigateToShopping?.(action.view) : openArea(action.area)}>{details[openedCheckpoint.id]}</CheckpointView>
+        : <RouteHome checkpoints={checkpoints} destination={destination} trip={dates} today={today} phase={phase} dayOfTrip={dayOfTrip} onOpen={openCheckpoint} onEmergency={() => openArea('emergency')} />}
       </div>
       <div hidden={journeySection !== 'packing'}>
-      {/* Step 1 Header */}
-      <div className="bg-white p-6 rounded-2xl shadow-lg shadow-slate-200/50 mb-6 border border-slate-100">
-        <div className="flex flex-col md:flex-row md:justify-between md:items-center mb-6 gap-4">
-          <div>
-            <h2 className="text-2xl font-bold text-slate-800">客製化您的清單</h2>
-            <p className="text-sm text-slate-500">系統已為 {duration} 天的 {destination} 之旅預選物品</p>
-            <div className="mt-2 text-xs text-slate-500 font-bold">
-              {SUPPORTED_COUNTRIES.find(c => c.code === tripCountry)?.name || tripCountry} ・
-              {SUPPORTED_DIRECTIONS.find(d => d.code === tripDirection)?.name || tripDirection}
-            </div>
-          </div>
-          <div className="flex gap-2">
+      <button type="button" className="rt-crumb" onClick={() => { setJourneySection('overview'); setCheckpointId('prep'); window.scrollTo({ top: 0 }); }}>← T01 出發前準備：證件、上網、行李重量</button>
+      <div className="pk-page">
+        <PackingOverview items={items} destination={destination} duration={duration}
+          routeLabel={`${SUPPORTED_COUNTRIES.find(c => c.code === tripCountry)?.name || tripCountry}・${SUPPORTED_DIRECTIONS.find(d => d.code === tripDirection)?.name || tripDirection}`}
+          weights={luggageWeights} onWeightChange={setLuggageWeights} onOpenRules={onOpenRegulations}
+          actions={<>
             <button
               onClick={resetToNewTrip}
               className="bg-white text-slate-700 px-4 py-3 rounded-xl font-bold border border-slate-200 hover:border-blue-300 hover:text-blue-700 transition shadow-sm flex items-center justify-center gap-2"
@@ -1346,291 +1426,120 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
                 <span className="text-xs">協作中</span>
               </div>
             ))}
-          </div>
-        </div>
-        <div className="risk-info mb-5 rounded-2xl border px-4 py-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          </>} />
+        <section className="rk" aria-labelledby="rk-title" data-status={riskGateReport.blocking > 0 ? 'risk' : riskReport.summary.total > 0 ? 'attention' : 'ready'}>
+          <div className="rk-head">
             <div>
-              <div className="text-sm font-black text-rose-800">
-                <i className="fa-solid fa-gavel mr-2" />
-                {riskBannerCopy.title}
-              </div>
-              <div className="mt-1 text-xs font-bold text-rose-700">
-                {riskBannerCopy.description}
-              </div>
+              <p className="rt-eyebrow">RISK CHECK</p>
+              <h3 id="rk-title">出入境風險檢查</h3>
+              <p className="rk-meta">來源核對日期 {RISK_RULESET_META.updatedAt}；規則會變更，請查詢最新資料</p>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {riskBannerCopy.badges.map((badge: string, idx: number) => (
-                <span
-                  key={`${badge}-${idx}`}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-black ${idx === 0 ? 'bg-rose-700 text-white' : 'bg-red-700 text-white'
-                    }`}
-                >
-                  {badge}
-                </span>
-              ))}
-            </div>
-          </div>
-          <details className="risk-settings"><summary>風險顯示與判定設定</summary><div className="mt-3 flex gap-2">
-            <button
-              onClick={() => handleRiskCopyVariantChange('serious')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-black border transition ${riskCopyVariant === 'serious'
-                ? 'border-rose-700 bg-rose-700 text-white'
-                : 'border-rose-300 bg-white text-rose-700 hover:bg-rose-100'
-                }`}
-            >
-              法規嚴肅版
-            </button>
-            <button
-              onClick={() => handleRiskCopyVariantChange('friendly')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-black border transition ${riskCopyVariant === 'friendly'
-                ? 'border-rose-700 bg-rose-700 text-white'
-                : 'border-rose-300 bg-white text-rose-700 hover:bg-rose-100'
-                }`}
-            >
-              旅客易懂版
-            </button>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-black text-rose-700">風險模式：</span>
-            <button
-              onClick={() => handleRiskModeChange('standard')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-black border ${
-                riskMode === 'standard'
-                  ? 'border-slate-700 bg-slate-700 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              一般（只擋 Critical）
-            </button>
-            <button
-              onClick={() => handleRiskModeChange('conservative')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-black border ${
-                riskMode === 'conservative'
-                  ? 'border-rose-700 bg-rose-700 text-white'
-                  : 'border-rose-300 bg-white text-rose-700 hover:bg-rose-100'
-              }`}
-            >
-              保守（Critical + High 必清零）
-            </button>
-          </div>
-          <div className={`mt-2 rounded-lg border px-2.5 py-2 text-[11px] font-bold ${riskModeGuidance.panelClass}`}>
-            <div>{riskModeGuidance.title}</div>
-            <div className="mt-0.5 opacity-90">{riskModeGuidance.description}</div>
-          </div>
-          {riskMode === 'standard' && (
-            <div className="mt-2 rounded-lg border border-red-300 bg-red-100/80 px-2.5 py-2 text-[11px] font-black text-red-800">
-              <i className="fa-solid fa-triangle-exclamation mr-1.5" />
-              注意：一般模式不會強制擋下 High 風險。若你的目標是風險清零，建議切回保守模式。
-            </div>
-          )}
-          </details>
-        </div>
-
-        <div
-          className={`mb-5 rounded-2xl border p-4 ${riskGateReport.blocking > 0
-            ? 'border-red-300 bg-red-50'
-            : riskReport.summary.total > 0
-              ? 'border-amber-300 bg-amber-50'
-              : 'border-amber-200 bg-amber-50'
-            }`}
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className={`text-sm font-black ${riskGateReport.blocking > 0 ? 'text-red-700' : 'text-slate-800'}`}>
-                <i className="fa-solid fa-shield-halved mr-2"></i>出入境風險檢查
-              </div>
-              <div className="mt-1 text-[11px] text-slate-500">
-                來源核對日期 {RISK_RULESET_META.updatedAt}；規則會變更，請查詢最新資料
-              </div>
-              <div className="text-[11px] text-slate-500">資料可能不完整，請向航空公司與目的地主管機關確認；此結果不代表已符合規定。</div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-black bg-red-100 text-red-700">
-                Critical {riskReport.summary.critical}
-              </span>
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-black bg-orange-100 text-orange-700">
-                High {riskReport.summary.high}
-              </span>
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-black bg-amber-100 text-amber-700">
-                Medium {riskReport.summary.medium}
-              </span>
-            </div>
+            <dl className="rk-counts">
+              <div data-status="risk"><dt>Critical</dt><dd className="pk-num" data-zero={riskReport.summary.critical === 0 || undefined}>{riskReport.summary.critical}</dd></div>
+              <div data-status="risk"><dt>High</dt><dd className="pk-num" data-zero={riskReport.summary.high === 0 || undefined}>{riskReport.summary.high}</dd></div>
+              <div data-status="attention"><dt>Medium</dt><dd className="pk-num" data-zero={riskReport.summary.medium === 0 || undefined}>{riskReport.summary.medium}</dd></div>
+            </dl>
           </div>
 
-          <div className={`mt-3 rounded-xl border px-3 py-2 text-sm font-bold ${riskGateReport.blocking > 0
-            ? 'border-red-200 bg-red-100/60 text-red-700'
-            : 'border-amber-200 bg-amber-50 text-amber-800'
-            }`}>
-            {riskGateReport.blocking > 0
+          <div className="rk-banner">
+            <Icon name="rules" size={22} tone="line" />
+            <div><strong>{riskBannerCopy.title}</strong><p>{riskBannerCopy.description}</p></div>
+            <p className="rk-tags">{riskBannerCopy.badges.map((badge: string, idx: number) => <span key={`${badge}-${idx}`}>{badge}</span>)}</p>
+          </div>
+          <p className="rk-verdict">
+            <StatusMark status={riskGateReport.blocking > 0 ? 'risk' : 'attention'} size={16} />
+            <span>{riskGateReport.blocking > 0
               ? `尚有 ${riskGateReport.blocking} 個高風險項目，請先處理再完成。`
-              : riskReport.summary.total > 0 ? `有 ${riskReport.summary.total} 項需要查證；品名無法確認是否合規。` : '未辨識到提示不代表物品合規；仍須自行確認航空與出入境規定。'}
-          </div>
-          {riskGateReport.blocking > 0 && (
-            <div className="mt-2 text-xs font-semibold text-red-700">
-              為什麼這很重要：高風險項目可能在安檢被沒收、延誤登機，嚴重時會有罰款或法律責任。
-            </div>
-          )}
-          {riskGateReport.blocking > 0 && topBlockingIssue?.penalty && (
-            <div className="mt-2 rounded-xl border border-red-300 bg-red-50 px-3 py-2.5 text-xs font-black text-red-800">
-              <i className="fa-solid fa-triangle-exclamation mr-1.5" />
-              最高風險可能後果：{topBlockingIssue.penalty.replace(/^可能後果：/, '')}
-            </div>
-          )}
-          <div className="mt-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
-            <div className="text-xs font-black text-slate-800">
-              <i className="fa-solid fa-stopwatch mr-1.5 text-slate-500" />
-              安檢前 3 分鐘檢查清單
-            </div>
-            <div className="mt-1 text-[11px] text-slate-600">
-              只列出尚未處理的高風險項目，請逐項定位並處理。
-            </div>
+              : riskReport.summary.total > 0 ? `有 ${riskReport.summary.total} 項需要查證；品名無法確認是否合規。` : '未辨識到提示不代表物品合規；仍須自行確認航空與出入境規定。'}</span>
+          </p>
+          {riskGateReport.blocking > 0 && <p className="rk-why">為什麼這很重要：高風險項目可能在安檢被沒收、延誤登機，嚴重時會有罰款或法律責任。</p>}
+          {riskGateReport.blocking > 0 && topBlockingIssue?.penalty && <p className="rk-penalty">最高風險可能後果：{topBlockingIssue.penalty.replace(/^可能後果：/, '')}</p>}
+
+          <div className="rk-gate">
+            <div className="rk-gate-head"><Icon name="checklist" size={22} /><strong>安檢前 3 分鐘檢查清單</strong></div>
+            <p className="rk-meta">只列出尚未處理的高風險項目，請逐項定位並處理。</p>
             {securityGateChecklist.length > 0 ? (
-              <div className="mt-2 space-y-1.5">
+              <ul>
                 {securityGateChecklist.map((issue) => (
-                  <div key={`gate-${issue.itemId}-${issue.type}`} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5">
-                    <div className="min-w-0">
-                      <div className="text-[11px] font-black text-slate-800 truncate">{issue.itemName}</div>
-                      <div className="text-[10px] text-slate-500">{getConsequenceLabel(issue.consequenceLevel)} ・ {issue.severity}</div>
-                    </div>
-                    <button
-                      onClick={() => handleFocusRiskItem(issue.itemId)}
-                      className="shrink-0 text-[11px] font-black px-2.5 py-1 rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
-                    >
-                      定位處理
-                    </button>
-                  </div>
+                  <li key={`gate-${issue.itemId}-${issue.type}`}>
+                    <div><strong>{issue.itemName}</strong><span>{getConsequenceLabel(issue.consequenceLevel)} ・ {issue.severity}</span></div>
+                    <button type="button" className="rk-btn" onClick={() => handleFocusRiskItem(issue.itemId)}>定位處理</button>
+                  </li>
                 ))}
-              </div>
-            ) : (
-              <div className="mt-2 text-[11px] font-semibold text-emerald-700">目前沒有待處理高風險項目。</div>
-            )}
+              </ul>
+            ) : <p className="rk-clear"><StatusMark status="ready" size={14} />目前沒有待處理高風險項目。</p>}
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {riskGateReport.blocking > 0 && (
-              <button
-                onClick={resolveAllBlockingRisks}
-                className="text-xs font-black px-3 py-2 rounded-lg border border-red-200 bg-white text-red-700 hover:bg-red-100 transition"
-              >
-                一鍵處理全部高風險（自動套用建議）
-              </button>
-            )}
-            {lastBulkResolveSnapshot && (
-              <button
-                onClick={undoBulkRiskResolution}
-                className="text-xs font-black px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 transition"
-              >
-                復原上一批處理
-              </button>
-            )}
-          </div>
-
-          {lastBulkResolveSnapshot && (
-            <div className="mt-2 text-[11px] font-semibold text-slate-600">
-              已自動處理 {lastBulkResolveCount} 筆高風險項目，如需可立即復原。
-            </div>
-          )}
+          {(riskGateReport.blocking > 0 || lastBulkResolveSnapshot) && <div className="rk-bulk">
+            {riskGateReport.blocking > 0 && <button type="button" className="rk-btn rk-btn-strong" onClick={resolveAllBlockingRisks}>一鍵處理全部高風險（自動套用建議）</button>}
+            {lastBulkResolveSnapshot && <button type="button" className="rk-btn" onClick={undoBulkRiskResolution}>復原上一批處理</button>}
+          </div>}
+          {lastBulkResolveSnapshot && <p className="rk-meta">已自動處理 {lastBulkResolveCount} 筆高風險項目，如需可立即復原。</p>}
 
           {sortedRiskIssues.length > 0 && (
-            <div className="mt-3 space-y-2">
+            <ul className="rk-issues">
               {sortedRiskIssues.map((issue) => {
                 const issueKey = `${issue.itemId}-${issue.type}`;
                 const isExpanded = expandedRiskKey === issueKey;
                 const defaultAction = getDefaultRiskAction(issue);
-                const consequenceClass =
-                  issue.consequenceLevel === 'LEGAL'
-                    ? 'bg-rose-700 text-white'
-                    : issue.consequenceLevel === 'FINE'
-                      ? 'bg-red-700 text-white'
-                      : issue.consequenceLevel === 'CONFISCATION'
-                        ? 'bg-orange-200 text-orange-900'
-                        : 'bg-amber-200 text-amber-900';
-                const cardClass =
-                  issue.consequenceLevel === 'LEGAL'
-                    ? 'border-rose-300 bg-rose-50/95 shadow-md shadow-rose-100'
-                    : issue.consequenceLevel === 'FINE'
-                      ? 'border-red-300 bg-red-50/95 shadow-md shadow-red-100'
-                      : issue.consequenceLevel === 'CONFISCATION'
-                        ? 'border-orange-300 bg-orange-50/90'
-                        : 'border-amber-200 bg-amber-50/85';
-                const severityClass =
-                  issue.severity === 'Critical'
-                    ? 'bg-red-100 text-red-700'
-                    : issue.severity === 'High'
-                      ? 'bg-orange-100 text-orange-700'
-                      : 'bg-amber-100 text-amber-700';
-
+                const level: CheckStatus = riskGateReport.blockingIssues.some(blocking => blocking.itemId === issue.itemId && blocking.type === issue.type) || issue.consequenceLevel === 'LEGAL' || issue.consequenceLevel === 'FINE' ? 'risk' : 'attention';
                 return (
-                  <div key={issueKey} className={`rounded-xl border px-3 py-2.5 ${cardClass}`}>
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${consequenceClass}`}>
-                            {getConsequenceLabel(issue.consequenceLevel)}
-                          </span>
-                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${severityClass}`}>
-                            {issue.severity}
-                          </span>
-                          <span className="text-xs font-black text-slate-800 truncate">{issue.itemName}</span>
-                        </div>
-                        <div className="mt-1 text-xs text-slate-600">{issue.reason}</div>
-                        <div className="mt-1 text-[11px] font-bold text-slate-700">建議：{issue.action}</div>
-                        {issue.penalty && (
-                          <div className="mt-1 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-black text-red-700">
-                            可能後果：{issue.penalty.replace(/^可能後果：/, '')}
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex gap-2 shrink-0">
-                        {issue.type !== 'REVIEW' && <button
-                          onClick={() => resolveRiskIssue(issue, defaultAction)}
-                          className="text-xs font-black px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
-                        >
-                          {defaultAction === 'MOVE_TO_CARRY_ON'
-                            ? '改為手提'
-                            : defaultAction === 'MOVE_TO_CHECKED'
-                              ? '改為託運'
-                              : '移除項目'}
-                        </button>}
-                        <button
-                          onClick={() => setExpandedRiskKey(isExpanded ? null : issueKey)}
-                          className="text-xs font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
-                        >
-                          {isExpanded ? '收合' : '詳情'}
-                        </button>
+                  <li key={issueKey} className="rk-issue" data-status={level}>
+                    <div className="rk-issue-top">
+                      <StatusMark status={level} size={16} />
+                      <div className="rk-issue-copy">
+                        <h4>{issue.itemName}</h4>
+                        <p className="rk-tags"><span>{getConsequenceLabel(issue.consequenceLevel)}</span><span>{issue.severity}</span></p>
                       </div>
                     </div>
-
+                    <p>{issue.reason}</p>
+                    <p className="rk-action">建議：{issue.action}</p>
+                    {issue.penalty && <p className="rk-penalty">可能後果：{issue.penalty.replace(/^可能後果：/, '')}</p>}
+                    <div className="rk-issue-actions">
+                      {issue.type !== 'REVIEW' && <button type="button" className="rk-btn rk-btn-strong" onClick={() => resolveRiskIssue(issue, defaultAction)}>
+                        {defaultAction === 'MOVE_TO_CARRY_ON' ? '改為手提' : defaultAction === 'MOVE_TO_CHECKED' ? '改為託運' : '移除項目'}
+                      </button>}
+                      <button type="button" className="rk-btn" aria-expanded={isExpanded} onClick={() => setExpandedRiskKey(isExpanded ? null : issueKey)}>{isExpanded ? '收合' : '詳情'}</button>
+                    </div>
                     {isExpanded && (
-                      <div className="mt-2 border-t border-slate-100 pt-2 text-[11px] text-slate-500 space-y-1">
+                      <div className="rk-detail">
                         <div>規則 ID：{issue.ruleId}</div>
                         <div>命中詞：{issue.matchedKeyword || '-'}（{issue.matchedFrom === 'synonym' ? '同義詞' : '關鍵字'}）</div>
                         <div>依據：{issue.source}</div>
-                        {(issue.sourceUrls || []).map((source: {label:string;url:string})=><div key={source.url}><a href={source.url} target="_blank" rel="noopener noreferrer" className="underline text-blue-700">{source.label}</a></div>)}
+                        {(issue.sourceUrls || []).map((source: {label:string;url:string})=><div key={source.url}><a href={source.url} target="_blank" rel="noopener noreferrer">{source.label}</a></div>)}
                         <div>後果等級：{getConsequenceLabel(issue.consequenceLevel)}</div>
                         <div>可能後果：{issue.penalty || '-'}</div>
-                        <div>
-                          適用範圍請依官方來源確認；目前行程欄位不足以判定實際起訖機場與入境地。
-                        </div>
+                        <div>適用範圍請依官方來源確認；目前行程欄位不足以判定實際起訖機場與入境地。</div>
                         <div>來源核對：{issue.ruleUpdatedAt || '-'}</div>
                       </div>
                     )}
-                  </div>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           )}
+          {riskGateTouched && riskGateReport.blocking > 0 && <p className="rk-why">產品核心：先清除違規風險，再進入最終清單。</p>}
+          <p className="rk-meta">資料可能不完整，請向航空公司與目的地主管機關確認；此結果不代表已符合規定。</p>
 
-          {riskGateTouched && riskGateReport.blocking > 0 && (
-            <div className="mt-3 text-xs font-bold text-red-600">
-              產品核心：先清除違規風險，再進入最終清單。
+          <details className="rk-settings">
+            <summary>風險顯示與判定設定</summary>
+            <p className="rk-label">提示文字</p>
+            <div className="prep-seg prep-seg-sm" role="group" aria-label="提示文字">
+              <button type="button" aria-pressed={riskCopyVariant === 'serious'} onClick={() => handleRiskCopyVariantChange('serious')}>法規嚴肅版</button>
+              <button type="button" aria-pressed={riskCopyVariant === 'friendly'} onClick={() => handleRiskCopyVariantChange('friendly')}>旅客易懂版</button>
             </div>
-          )}
-        </div>
+            <p className="rk-label">風險模式</p>
+            <div className="rk-modes" role="group" aria-label="風險模式">
+              <button type="button" aria-pressed={riskMode === 'standard'} onClick={() => handleRiskModeChange('standard')}>一般（只擋 Critical）</button>
+              <button type="button" aria-pressed={riskMode === 'conservative'} onClick={() => handleRiskModeChange('conservative')}>保守（Critical + High 必清零）</button>
+            </div>
+            <p className="rk-mode-note"><strong>{riskModeGuidance.title}</strong><span>{riskModeGuidance.description}</span></p>
+            {riskMode === 'standard' && <p className="rk-penalty">注意：一般模式不會強制擋下 High 風險。若你的目標是風險清零，建議切回保守模式。</p>}
+          </details>
+        </section>
 
         {/* Sorting Options */}
-        <div className="flex items-center gap-3 mb-4 overflow-x-auto pb-1 scrollbar-hide">
+        <div className="rt-sort flex items-center gap-3 mb-4 overflow-x-auto pb-1 scrollbar-hide">
           <span className="text-xs font-bold text-slate-400 whitespace-nowrap">排序方式：</span>
           <button
             onClick={() => setSortBy('default')}
@@ -1665,21 +1574,21 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
         </div>
 
         {/* Sticky Header Control Group */}
-        <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-md pt-4 pb-2 px-4 -mx-4 border-b border-slate-100 mb-4 transition-all shadow-sm">
+        <div className="pk-tools sticky top-0 z-20">
           {/* 1. Search Bar (Top Priority) */}
-          <div className="relative mb-3">
-            <i className="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+          <div className="pk-search relative">
+            <span className="pk-search-icon"><Icon name="search" size={20} tone="muted" /></span>
             <input
               type="text"
               placeholder="搜尋物品（名稱）..."
               value={itemSearch}
               onChange={(e) => setItemSearch(e.target.value)}
-              className="w-full pl-10 pr-10 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition"
+              className="pk-search-input"
             />
             {itemSearch.trim() && (
               <button
                 onClick={() => setItemSearch('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                className="pk-search-clear"
                 aria-label="清除搜尋"
               >
                 <i className="fa-solid fa-xmark"></i>
@@ -1687,79 +1596,41 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-3">
-            {/* 2. Category Tabs (Scrollable) */}
-            <div className="flex overflow-x-auto gap-2 pb-1 scrollbar-hide mask-linear-fade flex-1 min-w-0">
-              <button
-                onClick={() => setActiveCategory('ALL')}
-                className={`px-4 py-2 rounded-full whitespace-nowrap text-xs font-bold transition-all flex items-center gap-1.5 ${activeCategory === 'ALL'
-                  ? 'bg-slate-800 text-white shadow-md shadow-slate-200'
-                  : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-100'
-                  }`}
-              >
-                <i className={`fa-solid fa-layer-group ${activeCategory === 'ALL' ? 'text-blue-300' : 'text-slate-400'}`}></i>
-                全部
-              </button>
-              {Object.values(ItemCategory).map(cat => {
-                let icon = '';
-                switch (cat) {
-                  case ItemCategory.CLOTHES: icon = 'fa-shirt'; break;
-                  case ItemCategory.ELECTRONICS: icon = 'fa-plug'; break;
-                  case ItemCategory.TOILETRIES: icon = 'fa-pump-soap'; break;
-                  case ItemCategory.LIFESTYLE: icon = 'fa-umbrella'; break;
-                  default: icon = 'fa-box';
-                }
-                return (
-                  <button
-                    key={cat}
-                    onClick={() => setActiveCategory(cat)}
-                    className={`px-4 py-2 rounded-full whitespace-nowrap text-xs font-bold transition-all flex items-center gap-1.5 ${activeCategory === cat
-                      ? 'bg-slate-800 text-white shadow-md shadow-slate-200'
-                      : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-100'
-                      }`}
-                  >
-                    <i className={`fa-solid ${icon} ${activeCategory === cat ? 'text-blue-300' : 'text-slate-400'}`}></i>
-                    {cat}
-                  </button>
-                );
-              })}
-            </div>
+          <div className="pk-cat-row">
+            <PackingCategories items={items} activeCategory={activeCategory} onCategory={setActiveCategory} />
 
             {/* 3. Batch Actions (Compact) */}
-            <div className="flex gap-1 shrink-0 border-l border-slate-200 pl-3">
+            <div className="pk-batch" role="group" aria-label="批次選擇">
               <button
                 onClick={() => handleBulkSetChecked(true)}
-                className="w-9 h-9 flex items-center justify-center rounded-lg bg-slate-50 text-slate-600 border border-slate-200 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 transition"
+                type="button"
                 title="全選"
               >
-                <i className="fa-solid fa-check-double text-xs"></i>
+                全選
               </button>
               <button
                 onClick={() => handleBulkSetChecked(false)}
-                className="w-9 h-9 flex items-center justify-center rounded-lg bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100 transition"
+                type="button"
                 title="全不選"
               >
-                <i className="fa-solid fa-xmark text-xs"></i>
+                全不選
               </button>
             </div>
           </div>
         </div>
 
-        <div className="md:hidden fixed bottom-0 left-0 right-0 z-20 border-t border-slate-200 bg-white/95 backdrop-blur px-4 py-3" style={{bottom:'calc(4rem + env(safe-area-inset-bottom))'}}>
+        <div className="pk-cta md:hidden fixed bottom-0 left-0 right-0 z-20" style={{bottom:'calc(4rem + env(safe-area-inset-bottom))'}}>
           <button
             onClick={handleFinish}
             disabled={riskGateReport.blocking > 0}
-            className={`w-full px-5 py-3 rounded-xl font-black text-base transition shadow-lg flex items-center justify-center gap-2 ${riskGateReport.blocking > 0
-              ? 'bg-slate-200 text-slate-400 shadow-slate-100 cursor-not-allowed'
-              : 'bg-slate-900 text-white hover:bg-blue-600 shadow-slate-200'
-              }`}
+            type="button"
           >
+            {riskGateReport.blocking > 0 ? <StatusMark status="risk" size={16} /> : <Icon name="check" size={20} tone="white" />}
             {riskGateReport.blocking > 0 ? `先排除高風險 (${riskGateReport.blocking})` : '完成並歸類'}
-            <i className="fa-solid fa-check-circle"></i>
           </button>
         </div>
 
-        <div className="mt-2 text-xs text-slate-500 flex items-center justify-between">
+        <div className="pk-shown">
           <span>顯示 {displayItems.length} 項 • 已選 {filteredSelectedCount} 項</span>
           {itemSearch.trim() && (
             <span className="text-slate-400">篩選中</span>
@@ -1767,8 +1638,8 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden mb-6">
-        <div className="divide-y divide-slate-50">
+      <div className="pk-list">
+        <div>
           {displayItems.length > 0 ? (
             displayItems.map((item, index) => {
               const ruleConfig = getRuleConfig(item.rule);
@@ -1781,7 +1652,7 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
               return (
                 <React.Fragment key={item.id}>
                   {showGroupHeader && (
-                    <div className="bg-slate-50/95 px-5 py-2 border-b border-t border-slate-100 text-xs font-black text-slate-500 tracking-wider uppercase first:border-t-0">
+                    <div className="pk-group">
                       {item.category}
                     </div>
                   )}
@@ -1796,23 +1667,18 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
                     }`}
                   >
                     <div role="checkbox" aria-checked={item.checked} aria-label={`選擇 ${item.name}`} tabIndex={0} className="packing-item-select flex items-center flex-1 cursor-pointer select-none" onClick={() => handleToggleCheck(item.id)} onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); handleToggleCheck(item.id); } }}>
-                      <div className={`packing-item-check w-5 h-5 rounded-md border flex items-center justify-center transition-all ${item.checked ? 'bg-blue-600 border-blue-600 text-white' : 'border-slate-300 text-transparent bg-white'}`}>
-                        <i className="fa-solid fa-check text-[10px]"></i>
-                      </div>
-                      <PackingItemIcon id={item.id} category={item.category} />
-                      <div className={`packing-item-copy ${item.checked ? 'opacity-100' : 'opacity-60 grayscale'}`}>
+                      <span className="packing-item-check"><Icon name="check" size={26} tone={item.checked ? 'line' : 'muted'} /></span>
+                      <span className="packing-item-cat"><Icon name={categoryIcons[item.category as ItemCategory] ?? 'box'} size={24} tone="muted" /></span>
+                      <div className="packing-item-copy">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <p className={`text-base ${item.checked ? 'font-bold text-slate-800' : 'font-medium text-slate-600'}`}>{item.name}</p>
+                          <p>{item.name}</p>
                           {item.weight && (
                             <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 flex items-center gap-1">
                               <i className="fa-solid fa-weight-hanging text-[8px]"></i> {item.weight}kg
                             </span>
                           )}
                         </div>
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold flex items-center gap-1 w-fit mt-1 border ${ruleConfig.style} ${item.checked ? '' : 'opacity-70'}`}>
-                          <i className={`fa-solid ${ruleConfig.icon}`}></i>
-                          {ruleConfig.label}
-                        </span>
+                        <span className="packing-item-meta">{placeOf(item.rule)}<span className="packing-item-rule">{ruleConfig.label}</span></span>
                       </div>
                     </div>
 
@@ -1851,10 +1717,10 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
         </div>
 
         {/* Add Custom Item & Rule Selection */}
-        <div className="p-6 bg-slate-50/80 border-t border-slate-100">
-          <div className="flex flex-col sm:flex-row gap-3">
+        <div className="pk-add">
+          <div className="pk-add-row">
             <div className="flex-1 relative">
-              <i className="fa-solid fa-plus absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+              <span className="pk-search-icon"><Icon name="plus" size={20} tone="muted" /></span>
               <input
                 type="text"
                 placeholder={activeCategory === 'ALL' ? '新增物品 (歸類為雜項)...' : `新增物品到「${activeCategory}」...`}
@@ -1909,15 +1775,13 @@ const GeneratorTab: React.FC<Props> = ({ registerFlush, onStorageError, expenses
       </div>
 
       {/* Custom Rule Manager Section */}
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+      <div className="pk-rules-manager">
         <button
           onClick={() => setShowRuleManager(!showRuleManager)}
           className="w-full p-4 flex items-center justify-between text-left hover:bg-slate-50 transition"
         >
           <div className="flex items-center gap-2 text-slate-800 font-bold">
-            <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center">
-              <i className="fa-solid fa-gear"></i>
-            </div>
+<Icon name="rules" size={22} />
             管理自訂行李規則 (Advanced)
           </div>
           <i className={`fa-solid fa-chevron-down text-slate-400 transition-transform ${showRuleManager ? 'rotate-180' : ''}`}></i>
