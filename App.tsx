@@ -115,7 +115,7 @@ function App() {
       <header className="app-header sticky top-0 z-30 no-print">
         <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
           <div className="app-brand flex items-center gap-3">
-            <div><h1>旅程守護</h1><p className="app-build">GUARDIAN・1204.1</p></div>
+            <div><h1>旅程守護</h1><p className="app-build">GUARDIAN・1204.2</p></div>
           </div>
           <button type="button" className="app-tools-toggle" aria-expanded={toolsOpen} aria-controls="travel-tools" onClick={() => setToolsOpen(v => !v)}><i className="fa-solid fa-sliders" aria-hidden="true"></i><span>工具</span></button>
         </div>
